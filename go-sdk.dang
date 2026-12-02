@@ -121,6 +121,170 @@ type GoSdk {
   }
 
   """
+  Return the files that generating these scopes reads or writes, at their paths
+  in the workspace.
+
+  Generating a scope reads its directory and the Go modules it is in, with
+  .gitignore applied, the ignored files that it looks at by name or that
+  ownership records name, and the go.mod files that decide which Go module a
+  directory is in. A module also reads what its manifest includes, and a module
+  with a runtime what the engine loads it with. Client modules are read through
+  their module sources, which are not listed here.
+
+  `dagger check` calls this to tell whether a change affects the check that
+  generated files are up to date.
+  """
+  scopeSources(ws: Workspace!, moduleScopes: [String!]!, clientScopes: [String!]!): Directory {
+    let modules = moduleScopes.map { scope => normalizePath(scope) }
+    let scopes = modules + clientScopes.map { scope => normalizePath(scope) }
+    if (scopes.isEmpty) { return directory }
+    let root = ws.withWorkdir(".")
+    # Every scope is read at once: a read per scope costs several times as much.
+    let metadata = root.directory(".", include: ["**/go.mod", "**/dagger-module.toml", "**/dagger.json", "**/.dagger-generated.json"], exclude: ["**/.git"])
+    let present = metadata.glob(pattern: "**")
+    let described = modules.map { scope => describedModule(metadata, present, scope) }
+
+    # The Go modules whose files generation reads, and the module directories.
+    let goRoots = unique(
+      scopes.map { scope => goRootOf(present, scope) } +
+        described.map { module => goRootOf(present, module.code) },
+    )
+    let trees = unique(scopes + described.map { module => module.code } + goRoots)
+
+    let sources = root.directory(".", include: trees.map { tree => under(tree, "**") }, exclude: ["**/.git"], gitignore: true)
+
+    # What generation looks at by name, and what ownership records name, it
+    # reads even where .gitignore matches it.
+    let prefixes = unique(trees + goRoots)
+    let records = present.filter { path =>
+      path.hasSuffix(".dagger-generated.json") and prefixes.any { prefix =>
+        path == under(prefix, ".dagger-generated.json") or path.hasPrefix(under(prefix, "internal/dagger/clients/"))
+      }
+    }
+    let byName = described.reduce(goRoots.reduce([] :: [String!]!) { found, goRoot =>
+      found + [under(goRoot, "go.mod"), under(goRoot, "go.sum")]
+    }) { found, module => found + module.looksAt }
+    let named = records.reduce(byName) { found, record =>
+      let base = record.trimSuffix(".dagger-generated.json")
+      found + [record] + ownershipFiles(metadata.file(record).contents).map { path => base + path }
+    }
+    let owned = ownershipDirectory(root, named)
+
+    let included = unique(described.reduce([] :: [String!]!) { found, module => found + module.includes })
+    # An empty include list would read everything.
+    let reached = if (included.isEmpty) { directory } else {
+      root.directory(".", include: included, exclude: ["**/.git"], gitignore: true)
+    }
+
+    # A go.mod above a directory that is read decides which Go module the
+    # directory is in, and a new one takes it out.
+    let dirs = trees + included.map { pattern => literalDir(pattern) }
+    let above = unique(dirs.reduce([] :: [String!]!) { found, dir => found + ancestors(dir) })
+    let goMods = metadata.filter(include: above.map { dir => under(dir, "go.mod") })
+
+    described.filter { module => module.runtime }.reduce(
+      sources.withDirectory(".", owned).withDirectory(".", reached).withDirectory(".", goMods),
+    ) { found, module =>
+      # The context directory holds the module at its path from the root.
+      found.withDirectory(".", root.moduleSource(rootedPath(module.scope)).contextDirectory)
+    }
+  }
+
+  """What the manifest of the module at scope says about what generating it reads."""
+  let describedModule(metadata: Directory!, present: [String!]!, scope: String!): {{scope: String!, code: String!, runtime: Boolean!, includes: [String!]!, looksAt: [String!]!}}! {
+    let toml = under(scope, "dagger-module.toml")
+    let json = under(scope, "dagger.json")
+    let manifest: Dagger.JSONValue = if (present.contains(toml)) {
+      tomlValue(metadata.file(toml).contents)
+    } else if (present.contains(json)) {
+      Dagger.json.withContents(metadata.file(json).contents :: Dagger.JSON!)
+    } else { null }
+    if (manifest == null) {
+      # A module without a manifest is started only where there is no Go source.
+      return {{ scope: scope, code: scope, runtime: false, includes: [] :: [String!]!, looksAt: lookedAt(scope, scope) + [under(scope, "*.go")] }}
+    }
+    let code = under(scope, codeSubpathOf(manifest))
+    let fields = (manifest :: Dagger.JSONValue!).fields
+    let recorded = present.contains(toml) and fields.contains("include")
+    let includes: [String!]! = if (recorded) {
+      JSON.decode(toString((manifest :: Dagger.JSONValue!).field(["include"]).contents)) :: [String!]!
+    } else { [] :: [String!]! }
+    {{
+      scope: scope,
+      code: code,
+      runtime: fields.contains("runtime") or fields.contains("sdk"),
+      # An exclusion of one module's list must not apply to another's, so
+      # more is read than the module includes.
+      includes: includes.reject { pattern => pattern.hasPrefix("!") }.map { pattern => joined(scope, pattern) },
+      looksAt: lookedAt(scope, code),
+    }}
+  }
+
+  """
+  The files of a module with its Go code in code that generating it looks at by
+  name: its manifests, and the dang.toml files that the entrypoint is checked
+  against.
+  """
+  let lookedAt(scope: String!, code: String!): [String!]! {
+    let entrypoint = under(code, entrypointPath)
+    [
+      under(scope, "dagger-module.toml"),
+      under(scope, "dagger.json"),
+    ] + ancestors(entrypoint)
+      .filter { dir => scope == "." or dir == scope or dir.hasPrefix(scope + "/") }
+      .map { dir => under(dir, "dang.toml") }
+  }
+
+  """The directory of the Go module that holds dir, or dir where there is none."""
+  let goRootOf(present: [String!]!, dir: String!): String! {
+    ancestors(dir).find { at => present.contains(under(at, "go.mod")) } ?? dir
+  }
+
+  """A directory and those above it, nearest first."""
+  let ancestors(dir: String!): [String!]! {
+    if (dir == ".") { ["."] } else { [dir] + ancestors(parentDir(dir)) }
+  }
+
+  let parentDir(dir: String!): String! {
+    let segments = dir.split("/")
+    if (segments.length < 2) { "." } else { dir.trimSuffix("/" + (segments[segments.length - 1] ?? "")) }
+  }
+
+  """The path of a file below a directory, from the root of the workspace."""
+  let under(dir: String!, path: String!): String! {
+    if (dir == ".") { path } else if (path == ".") { dir } else { dir + "/" + path }
+  }
+
+  """A path or pattern relative to a directory, from the root of the workspace."""
+  let joined(dir: String!, path: String!): String! {
+    if (path.hasPrefix("./")) {
+      joined(dir, path.trimPrefix("./"))
+    } else if (path.hasPrefix("../")) {
+      joined(parentDir(dir), path.trimPrefix("../"))
+    } else {
+      under(dir, path)
+    }
+  }
+
+  """The directory that a pattern names literally."""
+  let literalDir(pattern: String!): String! {
+    let literal = pattern.split("/").reduce({{ path: ".", open: true }}) { at, segment =>
+      if (at.open and segment.splitMatches(`[*?\[\\]`).length < 2) {
+        {{ path: under(at.path, segment), open: true }}
+      } else {
+        {{ path: at.path, open: false }}
+      }
+    }
+    if (literal.open) { parentDir(literal.path) } else { literal.path }
+  }
+
+  let unique(values: [String!]!): [String!]! {
+    values.reduce([] :: [String!]!) { found, value =>
+      if (found.contains(value)) { found } else { found + [value] }
+    }
+  }
+
+  """
   Generate the complete module and client state for one SDK scope.
 
   Module scopes use the built-in Go module generator. With dualClients, they
@@ -278,11 +442,15 @@ type GoSdk {
   Go code directory; any other manifest by its source.
   """
   let codeSubpath(ws: Workspace!): String! {
-    let optionalManifest = if (exists(ws, "dagger-module.toml")) {
+    codeSubpathOf(if (exists(ws, "dagger-module.toml")) {
       decodedManifest(ws)
     } else if (exists(ws, "dagger.json")) {
       Dagger.json.withContents(ws.file("dagger.json").contents :: Dagger.JSON!)
-    } else { null }
+    } else { null })
+  }
+
+  """The module's Go code directory that a manifest names."""
+  let codeSubpathOf(optionalManifest: Dagger.JSONValue): String! {
     if (optionalManifest == null) { return "." }
     let manifest = optionalManifest :: Dagger.JSONValue!
     if (manifest.fields.contains("entrypoint")) {
@@ -800,7 +968,10 @@ type GoSdk {
     if (exists(ws, "dagger-module.toml") == false) {
       return null
     }
-    let contents = ws.file("dagger-module.toml").contents
+    tomlValue(ws.file("dagger-module.toml").contents)
+  }
+
+  let tomlValue(contents: String!): Dagger.JSONValue! {
     Dagger.json.withContents(JSON.encode(TOML.decode(contents)) :: Dagger.JSON!)
   }
 
