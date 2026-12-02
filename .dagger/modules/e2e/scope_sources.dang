@@ -1,0 +1,136 @@
+"""
+Generate a scope from only the files scopeSources lists and the client
+modules, and compare with generating it from the whole workspace.
+"""
+type ScopeSourcesChecks {
+  let fixtures: String! = ".dagger/modules/e2e/fixtures"
+  let appPath: String! = fixtures + "/include/app"
+  let depPath: String! = fixtures + "/client/dep"
+  """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
+  let sdkTarget: String! = "v1.0.0-beta.31"
+
+  """A module with a Dang entrypoint whose build reads a local replace."""
+  replaceCheck(ws: Workspace!): Void @check {
+    let ready = goSdk(dangEntrypoint: true).generateScope(
+      ws: ws.withWorkdir(appPath), isModule: true, name: "include-app", clients: [],
+    ).withWorkdir(".")
+    let edited = ready
+      .withNewFile("/" + fixtures + "/include/lib/greet/more.go", "package greet\n\nfunc More() int { return 1 }\n")
+      .withNewFile("/" + appPath + "/more.go", "package include_app\n\nimport \"example.com/lib/greet\"\n\nfunc (*IncludeApp) More() int { return greet.More() }\n")
+    expectSame(edited, appPath, true, "include-app", [], true)
+  }
+
+  """A module with a Dang entrypoint that reads nothing outside its directory."""
+  entrypointCheck(ws: Workspace!): Void @check {
+    let edited = ws
+      .withNewFile("/" + appPath + "/go.mod", "module example.com/include-app\n\ngo 1.26.1\n")
+      .withNewFile("/" + appPath + "/main.go", "package include_app\n\ntype IncludeApp struct{}\n\nfunc (*IncludeApp) Hello() string { return \"hello\" }\n")
+    expectSame(edited, appPath, true, "include-app", [], true)
+  }
+
+  """A module with the Go runtime whose dagger.json includes what it replaces."""
+  runtimeCheck(ws: Workspace!): Void @check {
+    let edited = ws
+      .withoutFile("/" + appPath + "/dagger-module.toml")
+      .withNewFile("/" + appPath + "/dagger.json", "{\"name\":\"include-app\",\"engineVersion\":\"" + sdkTarget + "\",\"sdk\":{\"source\":\"go\"},\"include\":[\"../lib/**\"]}\n")
+      .withNewFile("/" + appPath + "/main.go", "package main\n\nimport \"example.com/lib/greet\"\n\ntype IncludeApp struct{}\n\nfunc (*IncludeApp) Greeting() string { return greet.Greeting() }\n")
+    expectSame(edited, appPath, true, "include-app", [], false)
+  }
+
+  """A module whose Go code is in a subdirectory of its directory."""
+  subdirectoryCheck(ws: Workspace!): Void @check {
+    let scope = fixtures + "/go-scope/subdirectory"
+    let edited = ws
+      .withNewFile("/" + scope + "/dagger.json", "{\"name\":\"sub-app\",\"engineVersion\":\"" + sdkTarget + "\",\"sdk\":{\"source\":\"go\"},\"source\":\"src\"}\n")
+      .withNewFile("/" + scope + "/src/go.mod", "module example.com/sub-app\n\ngo 1.26.1\n")
+      .withNewFile("/" + scope + "/src/main.go", "package sub_app\n\ntype SubApp struct{}\n\nfunc (*SubApp) Hello() string { return \"hello\" }\n")
+    expectSame(edited, scope, true, "sub-app", [], true)
+  }
+
+  """A scope with clients and no module, below its go.mod."""
+  clientCheck(ws: Workspace!): Void @check {
+    let scope = fixtures + "/go-scope/listed-clients"
+    let edited = ws.withNewFile("/" + scope + "/main.go", "package main\n\nfunc main() {}\n")
+    expectSame(edited, scope, false, "", [depPath], true)
+  }
+
+  """A module with a runtime of its own, beside which only clients are generated."""
+  customRunnerCheck(ws: Workspace!): Void @check {
+    let scope = fixtures + "/go-scope/custom-runner"
+    let edited = ws
+      .withNewFile("/" + scope + "/dagger-module.toml", "name = \"custom-runner\"\n\n[runtime]\nsource = \"dang\"\n")
+      .withNewFile("/" + scope + "/main.dang", "type CustomRunner {}\n")
+    expectSame(edited, scope, true, "custom-runner", [depPath], false)
+  }
+
+  let expectSame(
+    ws: Workspace!,
+    scope: String!,
+    isModule: Boolean!,
+    name: String!,
+    clients: [String!]!,
+    dangEntrypoint: Boolean!,
+  ): Void {
+    let full = whole(ws)
+    let narrow = listed(full, scope, isModule, clients, dangEntrypoint)
+    let want = patch(full, scope, isModule, name, clients, dangEntrypoint)
+    assert("generating " + scope + " wrote nothing to compare") { want != "" }
+    let got = patch(narrow, scope, isModule, name, clients, dangEntrypoint)
+    assert("generating " + scope + " from the listed files differs: " + got) { got == want }
+    null
+  }
+
+  """
+  A workspace of a directory with all of ws, so that the two sides compared
+  differ only in files.
+  """
+  let whole(ws: Workspace!): Workspace! {
+    ws.directory("/", exclude: ["**/.git"]).asWorkspace
+  }
+
+  """
+  A workspace with the files of full that scopeSources lists for a scope, and
+  the sources of its client modules, which the engine adds.
+  """
+  let listed(
+    full: Workspace!,
+    scope: String!,
+    isModule: Boolean!,
+    clients: [String!]!,
+    dangEntrypoint: Boolean!,
+  ): Workspace! {
+    let sources = goSdk(dangEntrypoint: dangEntrypoint).scopeSources(
+      ws: full,
+      moduleScopes: if (isModule) { [scope] } else { [] :: [String!]! },
+      clientScopes: if (isModule) { [] :: [String!]! } else { [scope] },
+    )
+    assert("scopeSources could not say what generating " + scope + " reads") { sources != null }
+    let files = sources ?? directory
+    assert("scopeSources listed the whole workspace") { !files.exists("go-sdk.dang") }
+    clients.reduce(files) { found, client =>
+      found.withDirectory(".", full.moduleSource("/" + client).contextDirectory)
+    }.asWorkspace
+  }
+
+  """The changes that generating a scope makes, as a patch."""
+  let patch(
+    ws: Workspace!,
+    scope: String!,
+    isModule: Boolean!,
+    name: String!,
+    clients: [String!]!,
+    dangEntrypoint: Boolean!,
+  ): String! {
+    goSdk(dangEntrypoint: dangEntrypoint)
+      .generateScope(
+        ws: ws.withWorkdir(scope),
+        isModule: isModule,
+        name: name,
+        clients: clients.map { client => ws.moduleSource("/" + client) },
+      )
+      .directory("/")
+      .changes(from: ws.directory("/"))
+      .asPatch
+      .contents
+  }
+}
