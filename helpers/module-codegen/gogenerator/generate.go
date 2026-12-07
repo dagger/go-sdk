@@ -22,11 +22,13 @@ import (
 
 	"github.com/iancoleman/strcase"
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 
 	"github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/generator"
 	clientgen "github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/generator/gogenerator"
 	"github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/generator/gogenerator/templates"
+	"github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/identifiers"
 	"github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/introspection"
 	"github.com/dagger/go-sdk/cmd/dagger-go-sdk-codegen/library"
 
@@ -38,9 +40,16 @@ type GenerateConfig struct {
 	ModuleName    string
 	SchemaPath    string
 	SchemaVersion string
-	DaggerVersion string
-	TargetVersion string
-	GoImage       string
+	// NamingVersion and ModuleOriginalName are, with ModuleName, the naming
+	// of the module source the engine serves the module as, with its
+	// generated entrypoint (ModuleSource.naming: version, originalName). The
+	// interface bindings and the main object take the module's schema names
+	// from Naming.module, while Go identifiers follow the schema's version.
+	NamingVersion      string
+	ModuleOriginalName string
+	DaggerVersion      string
+	TargetVersion      string
+	GoImage            string
 	// RuntimeImage is the image the module's process runs in; empty for the
 	// generator's default.
 	RuntimeImage string
@@ -159,6 +168,23 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 			}
 		}
 	}
+	// The runtime whose core unified bindings alias: the required one, or its
+	// replacement. A local checkout has no version; it's an SDK developer's,
+	// generated against the engine at hand, so it follows the schema's.
+	coreVersion := runtimeVersion
+	modData, err := os.ReadFile(goModPath)
+	if err != nil {
+		return err
+	}
+	mod, err := modfile.Parse(goModPath, modData, nil)
+	if err != nil {
+		return err
+	}
+	for _, replace := range mod.Replace {
+		if replace.Old.Path == library.Path {
+			coreVersion = replace.New.Version
+		}
+	}
 	if err := pinGeneratedTelemetry(goModPath); err != nil {
 		return err
 	}
@@ -178,12 +204,27 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 	}
 	cfg.SchemaVersion = resp.SchemaVersion
 	generator.SetSchemaParents(resp.Schema)
+	// Embedded bindings carry their own core client, whose Go identifiers
+	// follow the schema's version. Unified bindings alias the core types,
+	// option structs and With functions of the runtime's dagger.io/dagger/core
+	// instead, which spells them by the dictionary of its own version: the
+	// bindings must spell them alike.
+	goVersion := cfg.SchemaVersion
+	if cfg.UnifiedClient && coreVersion != "" {
+		goVersion = coreVersion
+	}
+	query, err := sessionQuery()
+	if err != nil {
+		return err
+	}
+	names := identifiers.NewNames(ctx, query, goVersion)
 
 	genCfg := generator.Config{
 		OutputDir:     root,
 		UnifiedClient: cfg.UnifiedClient,
 		GlobalClient:  cfg.GlobalClient,
 		ClientConfig:  &generator.ClientGeneratorConfig{},
+		Names:         names,
 		ModuleConfig: &generator.ModuleGeneratorConfig{
 			ModuleName:    cfg.ModuleName,
 			LibVersion:    cfg.DaggerVersion,
@@ -191,10 +232,17 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 		},
 	}
 	client := &clientgen.GoGenerator{Config: genCfg}
-	// Author source can reference any core alias before its self-call schema
-	// has been discovered. The bootstrap supplies the complete legacy surface.
+	// Unified bindings are rendered against the module's sources, which must
+	// list cleanly first: an embedded bootstrap supplies the complete core
+	// surface author code may reference, and its tidy the go.sum. Embedded
+	// bindings are that bootstrap.
+	//
+	// The module's own client is a client like any other (dagger module
+	// client add .), generated from the schema the engine serves for it, so
+	// these bindings hold no self-calls.
 	client.Config.UnifiedClient = false
-	if _, err := generateClient(ctx, client, resp.Schema, cfg.SchemaVersion, packageImport, root, false); err != nil {
+	removed, err := generateClient(ctx, client, resp.Schema, cfg.SchemaVersion, packageImport, root, !cfg.UnifiedClient)
+	if err != nil {
 		return fmt.Errorf("bootstrap module client: %w", err)
 	}
 	if err := writeBootstrap(root, packageName, packageImport, cfg.GlobalClient); err != nil {
@@ -204,22 +252,8 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 		return withWarnings(err, untidied.Warnings)
 	}
 
-	pkg, fset, err := loadPackage(ctx, root, false)
-	if err != nil {
-		return fmt.Errorf("load module package: %w", err)
-	}
-	emitter := templates.NewModuleIntrospectionEmitter(ctx, resp.Schema, cfg.SchemaVersion, genCfg, pkg, fset)
-	moduleJSON, err := emitter.ModuleIntrospectionJSON(cfg.ModuleName)
-	if err != nil {
-		return fmt.Errorf("analyze module types: %w", err)
-	}
-	merged, err := mergeSchema(resp, moduleJSON, cfg.ModuleName)
-	if err != nil {
-		return fmt.Errorf("merge self-call schema: %w", err)
-	}
-	generator.SetSchemaParents(merged.Schema)
-	client.Config.UnifiedClient = cfg.UnifiedClient
 	if cfg.UnifiedClient {
+		client.Config.UnifiedClient = true
 		// Unified bindings forward to the library's core.Query, so they offer
 		// only the fields it has.
 		methods, err := library.QueryMethods(ctx, goModPath, cfg.DaggerVersion)
@@ -227,10 +261,10 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 			return fmt.Errorf("read the core API of %s %s: %w", library.Path, cfg.DaggerVersion, err)
 		}
 		client.Config.ModuleConfig.CoreQueryMethods = methods
-	}
-	removed, err := generateClient(ctx, client, merged.Schema, cfg.SchemaVersion, packageImport, root, true)
-	if err != nil {
-		return fmt.Errorf("generate module client: %w", err)
+		removed, err = generateClient(ctx, client, resp.Schema, cfg.SchemaVersion, packageImport, root, true)
+		if err != nil {
+			return fmt.Errorf("generate module client: %w", err)
+		}
 	}
 	// The bootstrap has no runtime SDK import, so its tidy may remove the
 	// requirement. Restore the caller's pin before unified bindings import core.
@@ -268,15 +302,22 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 		sources.Include = slices.Sorted(maps.Keys(patterns))
 	}
 
-	pkg, fset, err = loadPackage(ctx, root, false)
+	pkg, fset, err := loadPackage(ctx, root, false)
 	if err != nil {
-		return fmt.Errorf("reload module package: %w", err)
+		return fmt.Errorf("load module package: %w", err)
 	}
 	if err := stdlibImportErrors(pkg); err != nil {
-		return fmt.Errorf("reload module package: %w", err)
+		return fmt.Errorf("load module package: %w", err)
+	}
+	// The engine names the module's declarations the generated code spells,
+	// in one query.
+	typeNames, fieldNames, candidates := templates.ModuleDeclarations(pkg, fset, resp.Schema, cfg.ModuleName)
+	genCfg.ModuleConfig.Naming, err = identifiers.NameModule(ctx, query, cfg.NamingVersion, cfg.ModuleName, cfg.ModuleOriginalName, typeNames, fieldNames, candidates)
+	if err != nil {
+		return err
 	}
 	artifacts, err := templates.GenerateV2Artifacts(
-		ctx, merged.Schema, cfg.SchemaVersion, genCfg, pkg, fset, packageImport, moduleSubpath, sourceSubpath(cfg), cfg.GoImage, cfg.RuntimeImage, cfg.DaggerGo, cfg.GoCacheVolumes, cfg.TargetVersion, sources,
+		ctx, resp.Schema, cfg.SchemaVersion, genCfg, pkg, fset, packageImport, moduleSubpath, sourceSubpath(cfg), cfg.GoImage, cfg.RuntimeImage, cfg.DaggerGo, cfg.GoCacheVolumes, cfg.TargetVersion, sources,
 	)
 	if err != nil {
 		return fmt.Errorf("generate manifest-v2 artifacts: %w", err)
@@ -421,6 +462,10 @@ func removeStaleBindings(root string, overlay fs.FS) ([]string, error) {
 	return removed, nil
 }
 
+// sessionQuery queries the engine generation names identifiers through: the
+// Dagger session it runs in.
+var sessionQuery = identifiers.SessionQuery
+
 func readSchema(path, version string) (*introspection.Response, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -554,10 +599,17 @@ func restoreRequirements(path string, required map[string]string) error {
 // tidy discovers direct OTel imports: resolving those imports independently at
 // latest can select a log API that the SDK in otel-go no longer compiles with.
 // This runtime dependency is independent of the module's schema version.
+//
+// The generated code builds its resource with semconv v1.43.0, the version
+// sdk/resource uses from OpenTelemetry v1.47.0, which this otel-go requires:
+// the schema URL matches resource.Default's. OpenTelemetry before v1.46.0
+// lacks that package. The pin is otel-go's main after v1.47.0, not the
+// v1.47.0 tag: the tag's fallback resource still uses semconv v1.39.0, whose
+// schema URL conflicts with resource.Default's.
 func pinGeneratedTelemetry(path string) error {
 	const modulePath = "github.com/dagger/otel-go"
-	const version = "v1.43.0"
-	const genprotoVersion = "v0.0.0-20260226221140-a57be14db171"
+	const version = "v1.47.1-0.20261124213443-e79f0e10530f"
+	const genprotoVersion = "v0.0.0-20260928230214-8a89bd6388cc"
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -566,43 +618,95 @@ func pinGeneratedTelemetry(path string) error {
 	if err != nil {
 		return err
 	}
-	chosen := func(module, minimum string) bool {
-		for _, replacement := range mod.Replace {
-			if replacement.Old.Path == module {
-				return true
-			}
+	// A replaced otel-go is the user's, and so is the OpenTelemetry it needs.
+	for _, replacement := range mod.Replace {
+		if replacement.Old.Path == modulePath {
+			return nil
 		}
-		for _, requirement := range mod.Require {
-			if requirement.Mod.Path == module && semver.Compare(requirement.Mod.Version, minimum) >= 0 {
-				return true
-			}
-		}
-		return false
 	}
-	if chosen(modulePath, version) {
-		return nil
-	}
-	if err := mod.AddRequire(modulePath, version); err != nil {
+	changed, err := dropStaleOTelLogReplaces(mod)
+	if err != nil {
 		return err
 	}
-	// otel-go's gRPC exporters import googleapis packages that the pre-split
-	// google.golang.org/genproto module also contains, and an old dependency
-	// can bring that module. Go looks for a package in the go.mod requirements
-	// before the whole graph, so requiring the split modules, as otel-go does,
-	// keeps those imports unambiguous.
-	for _, split := range []string{"google.golang.org/genproto/googleapis/api", "google.golang.org/genproto/googleapis/rpc"} {
-		if chosen(split, genprotoVersion) {
-			continue
-		}
-		if err := mod.AddRequire(split, genprotoVersion); err != nil {
+	if !requires(mod, modulePath, version) {
+		if err := mod.AddRequire(modulePath, version); err != nil {
 			return err
 		}
+		changed = true
+		// go mod tidy loads otel-go's tests too, whose OTLP collector
+		// packages import googleapis packages that the pre-split
+		// google.golang.org/genproto module also contains, and an old
+		// dependency can bring that module. Go looks for a package in the
+		// go.mod requirements before the whole graph, so requiring the split
+		// modules, as otel-go does, keeps those imports unambiguous.
+		for _, split := range []string{"google.golang.org/genproto/googleapis/api", "google.golang.org/genproto/googleapis/rpc"} {
+			if requires(mod, split, genprotoVersion) {
+				continue
+			}
+			if err := mod.AddRequire(split, genprotoVersion); err != nil {
+				return err
+			}
+		}
 	}
+	if !changed {
+		return nil
+	}
+	mod.Cleanup()
 	body, err := mod.Format()
 	if err != nil {
 		return err
 	}
 	return writeFile(path, body)
+}
+
+// requires reports whether mod replaces path, or requires it at minimum or
+// later.
+func requires(mod *modfile.File, path, minimum string) bool {
+	for _, replacement := range mod.Replace {
+		if replacement.Old.Path == path {
+			return true
+		}
+	}
+	for _, requirement := range mod.Require {
+		if requirement.Mod.Path == path && semver.Compare(requirement.Mod.Version, minimum) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// staleOTelLogModules are the OpenTelemetry log modules that the Go runtime
+// of released engines pinned to v0.16.0 in every module's go.mod, with
+// replace directives of the module by its own v0 release.
+var staleOTelLogModules = []string{
+	"go.opentelemetry.io/otel/log",
+	"go.opentelemetry.io/otel/sdk/log",
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc",
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp",
+}
+
+// dropStaleOTelLogReplaces removes the v0 pins of staleOTelLogModules. Since
+// OpenTelemetry v1.47.0, which pinGeneratedTelemetry's otel-go requires,
+// otel/internal/global imports otel/log, so a pinned v0 otel/log is an import
+// cycle. A replacement by a local path or another module is the user's, and
+// stays.
+func dropStaleOTelLogReplaces(mod *modfile.File) (bool, error) {
+	var stale []module.Version
+	for _, replacement := range mod.Replace {
+		if !slices.Contains(staleOTelLogModules, replacement.Old.Path) || replacement.New.Path != replacement.Old.Path {
+			continue
+		}
+		if semver.Major(replacement.New.Version) != "v0" {
+			continue
+		}
+		stale = append(stale, replacement.Old)
+	}
+	for _, old := range stale {
+		if err := mod.DropReplace(old.Path, old.Version); err != nil {
+			return false, err
+		}
+	}
+	return len(stale) > 0, nil
 }
 
 // generatedMarker matches the header of a file that a generator owns: Go's
@@ -696,17 +800,25 @@ func compileGeneratedModule(ctx context.Context, buildRoot, root, target string,
 
 	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", os.DevNull, target)
 	cmd.Dir = dir
-	for _, setting := range os.Environ() {
-		if !strings.HasPrefix(setting, "CGO_ENABLED=") {
-			cmd.Env = append(cmd.Env, setting)
-		}
-	}
-	cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	cmd.Env = cgoDisabledEnv()
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("compile generated module: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+// cgoDisabledEnv is the environment with cgo off, as the generated entrypoint
+// builds the module, so that what generation reads and compiles of the module
+// are the files its build compiles, whatever tools the image holds.
+func cgoDisabledEnv() []string {
+	var env []string
+	for _, setting := range os.Environ() {
+		if !strings.HasPrefix(setting, "CGO_ENABLED=") {
+			env = append(env, setting)
+		}
+	}
+	return append(env, "CGO_ENABLED=0")
 }
 
 // The temporary embedded client can promote runtime dependencies to direct

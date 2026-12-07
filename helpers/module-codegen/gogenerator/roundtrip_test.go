@@ -26,13 +26,36 @@ func TestGenerateFreshEmbeddedModuleWithoutLocalSDK(t *testing.T) {
 	require.NoError(t, Generate(t.Context(), cfg))
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	require.NoError(t, err)
-	require.Contains(t, string(mod), "github.com/dagger/otel-go v1.43.0")
+	require.Contains(t, string(mod), "github.com/dagger/otel-go v1.47.1-0.20261124213443-e79f0e10530f")
 	cmd := exec.CommandContext(t.Context(), "go", "run", "-buildvcs=false", "./cmd/hello-dispatch", "engine-call")
 	cmd.Dir = root
 	cmd.Stdin = strings.NewReader(`{"receiverType":"Hello","receiverValue":{},"fnName":"Echo","fnArgs":{"value":"fresh published dependencies"}}`)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
 	require.JSONEq(t, `"fresh published dependencies"`, strings.TrimSpace(string(out)))
+}
+
+// Released engines' Go runtime pinned OpenTelemetry's log modules to v0.16.0
+// in every module's go.mod. With the OpenTelemetry v1.47.0 that the pinned
+// otel-go requires, that pin is an import cycle, so generation drops it.
+func TestGenerateDropsStaleOTelLogReplaces(t *testing.T) {
+	root := t.TempDir()
+	source := "package hello\n\ntype Hello struct{}\nfunc (h *Hello) Echo(value string) string { return value }\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte(source), 0644))
+	goMod := "module dagger/hello\n\ngo 1.26\n\nreplace go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc => go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc v0.16.0\n\nreplace go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp => go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.16.0\n\nreplace go.opentelemetry.io/otel/log => go.opentelemetry.io/otel/log v0.16.0\n\nreplace go.opentelemetry.io/otel/sdk/log => go.opentelemetry.io/otel/sdk/log v0.16.0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte(goMod), 0644))
+	schema := moduleContextSchema(t)
+	cfg := GenerateConfig{ModuleRoot: root, ModuleName: "hello", SchemaPath: schema, SchemaVersion: "v1.0.0-beta.16", DaggerVersion: "v1.0.0-beta.14", GoImage: "golang:1.26-alpine"}
+	require.NoError(t, Generate(t.Context(), cfg))
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	require.NoError(t, err)
+	require.NotContains(t, string(mod), "v0.16.0")
+	cmd := exec.CommandContext(t.Context(), "go", "run", "-buildvcs=false", "./cmd/hello-dispatch", "engine-call")
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(`{"receiverType":"Hello","receiverValue":{},"fnName":"Echo","fnArgs":{"value":"no stale pins"}}`)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.JSONEq(t, `"no stale pins"`, strings.TrimSpace(string(out)))
 }
 
 func TestGenerateFreshUnifiedModuleWithoutLocalSDK(t *testing.T) {
@@ -97,10 +120,8 @@ func main() { _ = dagger.ContainerWithEnvVariableOpts{} }
 	require.Contains(t, string(bindings), "type ContainerWithExecOpts = core.ContainerWithExecOpts")
 	require.Contains(t, string(bindings), "type ContainerWithEnvVariableOpts = core.ContainerWithEnvVariableOpts")
 	require.NotContains(t, string(bindings), "var dag ")
-	self, err := os.ReadFile(filepath.Join(root, "internal/dagger/hello.gen.go"))
-	require.NoError(t, err)
-	require.Contains(t, string(self), "func (r *Query) Hello(")
-	require.NotContains(t, string(self), "func NewHello(")
+	// A module calls itself through a client it adds, like any dependency.
+	require.NoFileExists(t, filepath.Join(root, "internal/dagger/hello.gen.go"))
 	require.NoError(t, Generate(t.Context(), cfg), "published-pin regeneration")
 	regenerated, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	require.NoError(t, err)
@@ -395,27 +416,6 @@ func TestGenerateUnifiedCollectionModule(t *testing.T) {
 	require.Contains(t, string(entrypoint), `.withMountedDirectory("/workspace", collectionContext)`)
 }
 
-// A module's own check is Check! in the v1 session its bindings run in, so a
-// self-call binding returns *Check.
-func TestGenerateUnifiedModuleProjectsOwnChecks(t *testing.T) {
-	root := t.TempDir()
-	writeModuleFiles(t, root, map[string]string{
-		"go.mod": "module example.com/hello\n\ngo 1.26.1\n",
-		"main.go": "package hello\n\nimport \"context\"\n\ntype Hello struct{}\n\n" +
-			"// +check\nfunc (*Hello) Lint(ctx context.Context) error { return nil }\n\n" +
-			"func (*Hello) Echo(value string) string { return value }\n",
-	})
-	cfg := GenerateConfig{ModuleRoot: root, ModuleName: "hello", SchemaPath: moduleContextSchema(t), SchemaVersion: "v1.0.0", DaggerVersion: "v1.0.0-beta.17", UnifiedClient: true, GoImage: "golang:1.26-alpine"}
-	require.NoError(t, Generate(t.Context(), cfg))
-	self, err := os.ReadFile(filepath.Join(root, "internal", "dagger", "hello.gen.go"))
-	require.NoError(t, err)
-	require.Contains(t, string(self), "func (r *Hello) Lint() *Check")
-	require.Contains(t, string(self), "func (r *Hello) Echo(ctx context.Context, value string) (string, error)")
-	bindings, err := os.ReadFile(filepath.Join(root, "internal", "dagger", "dagger.gen.go"))
-	require.NoError(t, err)
-	require.Contains(t, string(bindings), "type Check = core.Check\n")
-}
-
 // Workspace compilation vendored a discovery tool into the entrypoint
 // directory; generating the module again removes it.
 func TestGenerateRemovesVendoredDiscoveryTool(t *testing.T) {
@@ -461,7 +461,7 @@ func TestGenerateRefusesEngineWithoutModuleContext(t *testing.T) {
 	schema, err := filepath.Abs("../../../cmd/dagger-go-sdk-codegen/generator/gogenerator/testdata/core/schema.json")
 	require.NoError(t, err)
 	err = Generate(t.Context(), GenerateConfig{ModuleRoot: root, ModuleName: "app", SchemaPath: schema, SchemaVersion: "v1.0.0-beta.16", DaggerVersion: "v1.0.0-beta.14", GoImage: "golang:1.26.1-alpine"})
-	require.ErrorContains(t, err, "the generated Dang entrypoint needs Dagger v1.0.0-beta.18 or later")
+	require.ErrorContains(t, err, "the generated Dang entrypoint needs Dagger v1.0.0-beta.26 or later")
 }
 
 // moduleContextSchema is the core schema with the CurrentModule fields of an
