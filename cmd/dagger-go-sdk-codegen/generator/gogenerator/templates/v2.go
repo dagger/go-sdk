@@ -46,9 +46,13 @@ type EntrypointSources struct {
 	Include []string
 }
 
-// sourcesFloor is the first Dagger release that calls the entrypoint's
-// sources function and passes no workspace to types and call.
-const sourcesFloor = "v1.0.0-beta.18"
+// sourcesFloor is the oldest Dagger release the generated code targets: the
+// first whose Go library spells its identifiers as the engine names them,
+// which the generated code follows, and whose engine names a module's
+// declarations (ModuleSource.naming). It also calls the entrypoint's sources
+// function and passes no workspace to types and call, as every release since
+// v1.0.0-beta.18 does.
+const sourcesFloor = "v1.0.0-beta.26"
 
 // platformFloor is the first Dagger release with Directory.withPlatform and
 // a prebuild for another platform (Module._prebuild's platform): an
@@ -68,10 +72,12 @@ const identifierCasingFloor = "v1.0.0-beta.26"
 // (dagger/dagger#15161; not yet released).
 const errorValuesFloor = "v1.0.0-beta.28"
 
-// passesErrorValues reports whether a function's error reaches its caller
-// as the Dagger Error the dispatcher builds from it, with the values of the
-// engine's error, such as a failed exec's exit code and output, rather than
-// as its message alone: whether the module targets errorValuesFloor or later.
+// passesErrorValues reports whether, on an engine that names no file for the
+// function's error (functionErrorPathEnv), a function's error reaches its
+// caller as a Dagger Error with the values of the engine's error, such as a
+// failed exec's exit code and output, rather than as its message alone:
+// whether the module targets errorValuesFloor or later. An engine that names
+// the file gets the values from every dispatcher.
 func (mod *v2Module) passesErrorValues() bool {
 	return mod.targetVersion != "" && semver.Compare(mod.targetVersion, errorValuesFloor) >= 0
 }
@@ -111,9 +117,18 @@ func GenerateV2Artifacts(
 	goCacheVolumes bool,
 	targetVersion string,
 	sources *EntrypointSources,
-) (*V2Artifacts, error) {
+) (_ *V2Artifacts, rerr error) {
+	defer func() {
+		r := recover()
+		if u, ok := r.(unnamed); ok {
+			rerr = u
+		} else if r != nil {
+			panic(r)
+		}
+	}()
+	namer := goNamer{names: cfg.Names}
 	funcs := goTemplateFuncs{
-		CommonFunctions: generator.NewCommonFunctions(schemaVersion, &FormatTypeFunc{}),
+		CommonFunctions: generator.NewCommonFunctions(schemaVersion, &FormatTypeFunc{namer: namer}),
 		ctx:             ctx,
 		cfg:             cfg,
 		modulePkg:       pkg,
@@ -121,19 +136,30 @@ func GenerateV2Artifacts(
 		schema:          schema,
 		fullSchema:      schema,
 		schemaVersion:   schemaVersion,
+		namer:           namer,
 		pass:            1,
 		codeDir:         codeDir,
 	}
 
-	return funcs.generateV2Artifacts(packageImport, moduleSubpath, goImage, runtimeImage, daggerGo, goCacheVolumes, targetVersion, sources)
+	// Format the schema's names, styled as Go identifiers, in one query. A
+	// failure to format a derived name comes first: what was rendered with a
+	// fallback may be what failed.
+	if err := cfg.Names.Prefetch(DeclaredNames(schema)); err != nil {
+		return nil, err
+	}
+	artifacts, err := funcs.generateV2Artifacts(packageImport, moduleSubpath, goImage, runtimeImage, daggerGo, goCacheVolumes, targetVersion, sources)
+	if nameErr := cfg.Names.Err(); nameErr != nil {
+		return nil, nameErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return artifacts, nil
 }
 
 type v2Module struct {
 	// description is the module's description: its package's doc comment.
 	description string
-	// unified reports whether the module's bindings alias the core types of
-	// dagger.io/dagger/core rather than embedding their own.
-	unified        bool
 	objects        []*parsedObjectType
 	interfaces     []*parsedIfaceType
 	enums          []*parsedEnumType
@@ -155,6 +181,7 @@ type v2Module struct {
 	// directory that holds its manifest: "." unless the manifest names a
 	// subdirectory, such as "runtime".
 	codeDir string
+	namer   moduleNamer
 }
 
 // moduleSubpathExpr is the Dang expression of the module directory's path in
@@ -189,7 +216,7 @@ func (funcs goTemplateFuncs) generateV2Artifacts(packageImport, moduleSubpath, g
 		daggerGo:       daggerGo,
 		goCacheVolumes: goCacheVolumes,
 		codeDir:        funcs.codeDir,
-		unified:        funcs.cfg.UnifiedClient,
+		namer:          funcs.moduleNamer(),
 	}
 
 	err := funcs.visitTypes(true, &visitorFuncs{
@@ -421,7 +448,7 @@ func (mod *v2Module) renderEntrypointSource(moduleName, moduleSubpath, goImage s
 		}
 		// The entrypoint protocol needs an explicit constructor to expose the
 		// module's main object. Match the Go runtime's implicit zero-value New.
-		if obj.constructor == nil && strcase.ToCamel(obj.name) == strcase.ToCamel(moduleName) {
+		if obj.constructor == nil && mod.namer.isMainObject(obj.name) {
 			def += "\n  .withConstructor(function(\"\", typeDef.withObject(" + strconv.Quote(obj.name) + ")))"
 		}
 		defs = append(defs, def)
@@ -443,9 +470,10 @@ func (mod *v2Module) renderEntrypointSource(moduleName, moduleSubpath, goImage s
 
 	var b bytes.Buffer
 	b.WriteString("# Code generated by dagger. Do not edit.\n\n")
-	// Older engines refuse this entrypoint with a Dang error at the type line
-	// and print the two lines above it, so this line explains the error.
-	fmt.Fprintf(&b, "# Needs Dagger %s or later; older engines report a missing \"workspace\" argument.\n", sourcesFloor)
+	// Engines before v1.0.0-beta.18 refuse this entrypoint with a Dang error
+	// at the type line and print the two lines above it, so this line
+	// explains the error.
+	fmt.Fprintf(&b, "# Needs Dagger %s or later; engines before v1.0.0-beta.18 report a missing \"workspace\" argument.\n", sourcesFloor)
 	b.WriteString("type Entrypoint implements ModuleEntrypoint {\n")
 	writeSources(&b, mod.sources)
 	// The module's Go code is in its directory, or in the subdirectory the
@@ -543,21 +571,31 @@ func (mod *v2Module) renderEntrypointSource(moduleName, moduleSubpath, goImage s
     (result :: JSON!)
   }
 
-  # The exec error carries the end of the dispatcher's stderr, where its last
-  # marker line holds the function's error; without one, the exec failed
-  # before the function returned, and its error is raised again.
+  # An engine that gives the dispatcher a file for the function's error puts
+  # the error the dispatcher wrote there in its exec's error, and fails the
+  # call with it, values and all: the exec's error is raised as it is.
+  # Otherwise, as with an older engine or a file the dispatcher couldn't
+  # write, the exec error carries the end of the dispatcher's stderr, where
+  # its last marker line holds the function's error; without one, the exec
+  # failed before the function returned, and its error is raised again.
   let raiseFunctionError(err: GraphQLError!): String! {
+    let reported = ((JSON.decode(err.extensions) :: {{functionError: {{message: String, id: String}}}}).functionError != null) rescue false
+    if (reported) {
+      raise err
+    }
     let marker = "` + functionErrorMarker + `"
     let stderr = ((JSON.decode(err.extensions) :: {{stderr: String}}).stderr ?? "") rescue ""
 `)
 	if mod.passesErrorValues() {
-		b.WriteString(`    # The dispatcher's last line holds the ID of the Dagger Error it built
-    # from the function's error, when it could build one: raising that Error
-    # hands the caller its values, such as a failed exec's output.
-    let idMarker = "` + functionErrorIDMarker + `"
-    let ids = stderr.split("\n").filter { line => line.hasPrefix(idMarker) }
-    if (ids.isEmpty == false) {
-      raise node(id: ids.takeLast(1).join("").trimPrefix(idMarker) :: ID!).{{... on Dagger.Error!}}
+		b.WriteString(`    # The dispatcher's last line holds the function's error, its message and
+    # values, such as a failed exec's output: a Dagger Error rebuilt from them
+    # hands the caller those values. Only the last line counts, so the
+    # function's own output, which shares stderr, can't stand in for it.
+    let valuesMarker = "` + functionErrorValuesMarker + `"
+    let last = stderr.trimSpace.split("\n").takeLast(1).join("")
+    if (last.hasPrefix(valuesMarker)) {
+      let reported = JSON.decode(last.trimPrefix(valuesMarker)) :: {{message: String!, values: [{{name: String!, value: String!}}!]!}}
+      raise (reported.values ?? []).reduce(Dagger.error(reported.message ?? "")) { e, v => e.withValue(v.name ?? "", (v.value ?? "null") :: Dagger.JSON!) }
     }
 `)
 	}
@@ -576,39 +614,189 @@ func (mod *v2Module) renderEntrypointSource(moduleName, moduleSubpath, goImage s
 // the function's error. The function's own output shares that stderr.
 const functionErrorMarker = "::dagger-function-error::"
 
-// daggerErrorIDSource is the dispatcher's code that builds the Dagger Error of
-// a module that passesErrorValues, as the Go runtime's convertError does, with
-// JSONTYPE for the JSON type of the module's bindings.
-const daggerErrorIDSource = `
-// errorID is the ID of the Dagger Error built from the function's error, or
-// empty when it could not be built.
-var errorID string
+// functionErrorValuesSource is the dispatcher's code that reports the error
+// of a module that passesErrorValues, to an engine that names no file for
+// it: its message and values, as the Go runtime's convertError builds a
+// Dagger Error from them.
+const functionErrorValuesSource = `
+// errorValues is the error the entrypoint raises, as reportedError reports
+// it, or empty outside engine calls.
+var errorValues string
 
-// daggerErrorID returns the ID of a Dagger Error that carries err as the
-// engine reported it: its message, and each of its extensions as a value,
-// such as a failed exec's exit code and output. The entrypoint raises that
-// Error, so the function's caller gets it. It returns "" when the Error
-// can't be built; the entrypoint then raises err's message.
-func daggerErrorID(ctx context.Context, err error) string {
+// functionErrorValuesBudget bounds the line errorValues prints. A failed exec
+// gives the entrypoint only its last 100 KiB of stderr, which also holds the
+// message marker line, at most 16 KiB of text escaped as JSON.
+const functionErrorValuesBudget = 64 << 10
+
+// reportedError is the function's error as JSON: the message of the GraphQL
+// error it wraps and each of that error's extensions as a value, such as a
+// failed exec's exit code and output, or its text and no values. The line
+// never exceeds functionErrorValuesBudget: long strings, nested ones too,
+// keep their end, where output usually says what failed, down to 256 bytes,
+// so short values such as an exit code stay whole; then the largest values
+// go, then all of them.
+func reportedError(err error) string {
 	message := err.Error()
-	var values map[string]any
+	var extensions map[string]any
 	if gqlErr := findSingleGQLError(err); gqlErr != nil {
 		message = gqlErr.Message
-		values = gqlErr.Extensions
+		extensions = gqlErr.Extensions
 	}
-	dagErr := dagger.Connect().Error(message)
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		value, err := json.Marshal(values[name])
-		if err != nil {
-			continue
+	names := make([]string, 0, len(extensions))
+	for name := range extensions {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	type value struct {
+		Name  string \x60json:"name"\x60
+		Value string \x60json:"value"\x60
+	}
+	encode := func(message string, values []value) []byte {
+		line, _ := json.Marshal(struct {
+			Message string  \x60json:"message"\x60
+			Values  []value \x60json:"values"\x60
+		}{message, values})
+		return line
+	}
+	values := make([]value, 0, len(names))
+	for limit := 32 << 10; limit >= 256; limit /= 2 {
+		values = values[:0]
+		for _, name := range names {
+			encoded, err := json.Marshal(shortenedValue(extensions[name], limit))
+			if err != nil {
+				continue
+			}
+			values = append(values, value{Name: name, Value: string(encoded)})
 		}
-		dagErr = dagErr.WithValue(name, JSONTYPE(value))
+		shortMessage := message
+		if len(shortMessage) > max(limit, 1<<10) {
+			shortMessage = strings.ToValidUTF8(shortMessage[:max(limit, 1<<10)], "") + "..."
+		}
+		message = shortMessage
+		if line := encode(message, values); len(line) <= functionErrorValuesBudget {
+			return string(line)
+		}
 	}
-	id, err := dagErr.ID(ctx)
-	if err != nil {
-		return ""
+	for len(values) > 0 {
+		largest := 0
+		for i := range values {
+			if len(values[i].Value) > len(values[largest].Value) {
+				largest = i
+			}
+		}
+		values = append(values[:largest], values[largest+1:]...)
+		if line := encode(message, values); len(line) <= functionErrorValuesBudget {
+			return string(line)
+		}
 	}
-	return string(id)
+	return string(encode(message, []value{}))
+}
+`
+
+// functionErrorPathEnv names the file an engine gives a call's process to
+// write its function's error to (dagger/dagger#15249). An engine that sets
+// it fails the call with the error written there, values and all; one that
+// doesn't reads the marker lines the dispatcher prints instead.
+const functionErrorPathEnv = "DAGGER_FUNCTION_ERROR_PATH"
+
+// functionErrorFileSource is the dispatcher's code that gives the engine the
+// function's error in the file it names in functionErrorPathEnv. Every
+// dispatcher has it: it tells such an engine apart at run time.
+const functionErrorFileSource = `
+// functionErrorPathEnv names the file the engine gives a call's process to
+// write its function's error to. An engine that doesn't set it reads the
+// marker line fatalf prints instead.
+const functionErrorPathEnv = "` + functionErrorPathEnv + `"
+
+// functionErrorFileLimit is the largest function error file the engine reads.
+const functionErrorFileLimit = 1 << 20
+
+// errorOrigin matches an origin an error's message names, the span the
+// engine reads it comes from.
+var errorOrigin = regexp.MustCompile(\x60\s*\[traceparent:[0-9a-f]{32}-[0-9a-f]{16}\]\x60)
+
+// writeFunctionError gives the engine err, the function's error, in the file
+// it names in functionErrorPathEnv, and reports whether it did; an engine
+// that names none reads the marker line fatalf prints. The file holds
+// {"message": ..., "values": {...}}: the error's message in full, with any
+// origin it names, so the engine finds the call that failed, and the
+// extensions of the GraphQL error it wraps, as they are, such as a failed
+// exec's exit code and output. The engine fails the call with that error,
+// values and all, and shows it, so nothing is printed. Only a report over
+// what the engine reads is shortened.
+func writeFunctionError(err error) bool {
+	path := os.Getenv(functionErrorPathEnv)
+	if path == "" {
+		return false
+	}
+	// A list of GraphQL errors ends each with a newline.
+	message := strings.TrimSpace(err.Error())
+	if message == "" {
+		message = fmt.Sprintf("%T", err)
+	}
+	values := map[string]any{}
+	if gqlErr := findSingleGQLError(err); gqlErr != nil {
+		for name, value := range gqlErr.Extensions {
+			values[name] = value
+		}
+	}
+	report := functionErrorReport(message, values)
+	if len(report) > functionErrorFileLimit {
+		// Long strings keep their end, where output usually says what
+		// failed, and the message its start and the origins it names; then
+		// the values go.
+		const limit = 64 << 10
+		if len(message) > limit {
+			message = strings.ToValidUTF8(message[:limit], "") + "..." + strings.Join(errorOrigin.FindAllString(message[limit:], -1), "")
+		}
+		for name, value := range values {
+			values[name] = shortenedValue(value, limit)
+		}
+		report = functionErrorReport(message, values)
+		if len(report) > functionErrorFileLimit {
+			report = functionErrorReport(message, map[string]any{})
+		}
+	}
+	return os.WriteFile(path, report, 0o644) == nil
+}
+
+func functionErrorReport(message string, values map[string]any) []byte {
+	type report struct {
+		Message string         \x60json:"message"\x60
+		Values  map[string]any \x60json:"values"\x60
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(report{message, values}) != nil {
+		b.Reset()
+		_ = enc.Encode(report{message, map[string]any{}})
+	}
+	return b.Bytes()
+}
+
+// shortenedValue is v with each string longer than limit, at any depth,
+// cut to its last limit bytes after "...".
+func shortenedValue(v any, limit int) any {
+	switch x := v.(type) {
+	case string:
+		if len(x) > limit {
+			return "..." + strings.ToValidUTF8(x[len(x)-limit:], "")
+		}
+	case []any:
+		shortened := make([]any, len(x))
+		for i, item := range x {
+			shortened[i] = shortenedValue(item, limit)
+		}
+		return shortened
+	case map[string]any:
+		shortened := make(map[string]any, len(x))
+		for key, item := range x {
+			shortened[key] = shortenedValue(item, limit)
+		}
+		return shortened
+	}
+	return v
 }
 
 // findSingleGQLError returns the GraphQL error that err wraps, or nil when it
@@ -633,10 +821,10 @@ func findSingleGQLError(err error) *gqlerror.Error {
 }
 `
 
-// functionErrorIDMarker starts the stderr line, after the functionErrorMarker
-// line, on which the dispatcher of a module that passesErrorValues reports
-// the ID of the Dagger Error it built from the function's error.
-const functionErrorIDMarker = "::dagger-function-error-id::"
+// functionErrorValuesMarker starts the stderr line, the last, on which the
+// dispatcher of a module that passesErrorValues reports the function's error
+// as reportedError does.
+const functionErrorValuesMarker = "::dagger-function-error-values::"
 
 // writeSources writes the sources function, which returns the module
 // directory and the files its build reads outside it at their paths from the
@@ -700,6 +888,11 @@ func dangStringList(values []string) string {
 }
 
 func renderDangObject(spec *parsedObjectType, cased bool) (string, error) {
+	if spec.isCollection {
+		if err := checkCollection(spec); err != nil {
+			return "", err
+		}
+	}
 	base := "typeDef.withObject(" + strings.Join(append([]string{strconv.Quote(spec.name)}, objectOpts(spec.doc, spec.sourceMap, spec.deprecated)...), ", ") + ")"
 	if spec.isCollection {
 		base += "\n  .withCollection"
@@ -740,6 +933,37 @@ func renderDangObject(spec *parsedObjectType, cased bool) (string, error) {
 		base += "\n  .withConstructor(\n" + indentDang(fn, 4) + "\n  )"
 	}
 	return base, nil
+}
+
+// checkCollection refuses at generation a collection the engine would refuse
+// at load: it needs a stored keys field and a get function of one argument,
+// marked or named so.
+func checkCollection(spec *parsedObjectType) error {
+	hasKeys := false
+	for _, field := range spec.fields {
+		if field.isCollectionKeys || (!field.isPrivate && strcase.ToLowerCamel(field.name) == "keys") {
+			hasKeys = true
+		}
+	}
+	var get *funcTypeSpec
+	for _, method := range spec.methods {
+		if method.isCollectionGet || (get == nil && strcase.ToLowerCamel(method.name) == "get") {
+			get = method
+		}
+	}
+	if !hasKeys || get == nil {
+		return fmt.Errorf("collection %q requires a stored keys field and a get function", spec.name)
+	}
+	args := 0
+	for _, arg := range get.argSpecs {
+		if !arg.isContext {
+			args++
+		}
+	}
+	if args != 1 {
+		return fmt.Errorf("collection %q get function requires one argument", spec.name)
+	}
+	return nil
 }
 
 func renderDangInterface(spec *parsedIfaceType, cased bool) (string, error) {
@@ -1003,38 +1227,38 @@ func (mod *v2Module) renderDispatchSource(moduleName, packageImport string, pack
 	}
 	table.WriteString("}\n")
 
-	// A module that passesErrorValues reports, after the function's error,
-	// the ID of a Dagger Error built from it, which its entrypoint raises.
-	var errorImports, reportErrorID, printErrorID, errorIDSource string
+	// Every dispatcher gives an engine that names a file for the function's
+	// error that error there. For an older engine, a module that
+	// passesErrorValues reports, last, the function's error with its values,
+	// which its entrypoint raises as a Dagger Error.
+	var reportError, printErrorValues, errorValuesSource string
+	errorFileSource := strings.ReplaceAll(functionErrorFileSource, "\\x60", "`")
 	if mod.passesErrorValues() {
-		jsonType := "dagger.JSON"
-		errorImports = fmt.Sprintf("\t\"maps\"\n\t\"slices\"\n\t\"github.com/vektah/gqlparser/v2/gqlerror\"\n\tdagger %q\n", packageImport+"/internal/dagger")
-		if mod.unified {
-			jsonType = "core.JSON"
-			errorImports += "\tcore \"dagger.io/dagger/core\"\n"
-		}
-		reportErrorID = `if err != nil && os.Args[1] == "engine-call" { errorID = daggerErrorID(ctx, err) }`
-		printErrorID = fmt.Sprintf(`if errorID != "" { fmt.Fprintf(os.Stderr, "%%s%%s\n", %q, errorID) }`, functionErrorIDMarker)
-		errorIDSource = strings.ReplaceAll(daggerErrorIDSource, "JSONTYPE", jsonType)
+		reportError = `if err != nil && os.Args[1] == "engine-call" { errorValues = reportedError(err) }`
+		printErrorValues = fmt.Sprintf(`if errorValues != "" { fmt.Fprintf(os.Stderr, "%%s%%s\n", %q, errorValues) }`, functionErrorValuesMarker)
+		errorValuesSource = strings.ReplaceAll(functionErrorValuesSource, "\\x60", "`")
 	}
 	source := fmt.Sprintf(`// Code generated by dagger. DO NOT EDIT.
 
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
 	telemetry "github.com/dagger/otel-go"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"go.opentelemetry.io/otel/sdk/resource"
-	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
-%s
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+
 	module %q
 )
 
@@ -1079,14 +1303,16 @@ func main() {
 	case "call": err = developerCall(ctx, os.Args[2:], os.Stdout)
 	default: err = fmt.Errorf("unknown mode %%q", os.Args[1])
 	}
-	%s
-	// fatalf exits without running deferred calls, so spans are flushed first.
+	// os.Exit and fatalf skip deferred calls, so spans are flushed first.
 	telemetry.Close()
+	if err != nil && os.Args[1] == "engine-call" && writeFunctionError(err) { os.Exit(2) }
+	%s
 	if err != nil { fatalf("%%v", err) }
 }
 
-// fatalf reports the error last on stderr, as one marker line: a failed exec
-// gives the entrypoint only its last 100 KiB of stderr. JSON can encode a
+// fatalf reports the error last on stderr, as one marker line, for an engine
+// that names no file for it (writeFunctionError): a failed exec gives the
+// entrypoint only its last 100 KiB of stderr. JSON can encode a
 // byte in six, so 16 KiB of text keeps the line within that.
 func fatalf(format string, args ...any) {
 	message := fmt.Sprintf(format, args...)
@@ -1099,6 +1325,7 @@ func fatalf(format string, args ...any) {
 	%s
 	os.Exit(2)
 }
+%s
 %s
 
 func engineCall(ctx context.Context, input io.Reader, output io.Writer) error {
@@ -1199,7 +1426,7 @@ func findFunction(name string) (functionSpec, error) {
 	if len(found) > 1 { return functionSpec{}, fmt.Errorf("function %%q is ambiguous; use engine-call with receiverType", name) }
 	return found[0], nil
 }
-`, errorImports, packageImport, table.String(), reportErrorID, functionErrorMarker, printErrorID, errorIDSource)
+`, packageImport, table.String(), reportError, functionErrorMarker, printErrorValues, errorFileSource, errorValuesSource)
 	if len(packageNames) > 0 && packageNames[0] == "main" {
 		source = strings.Replace(source, "\tmodule "+strconv.Quote(packageImport)+"\n", "", 1)
 		source = strings.Replace(source, "module.DaggerDispatch(", "DaggerDispatch(", 1)

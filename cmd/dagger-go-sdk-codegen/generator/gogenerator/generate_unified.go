@@ -31,6 +31,12 @@ func (g *GoGenerator) GenerateUnifiedClient(ctx context.Context, schema *introsp
 	schema = projectChecks(schema)
 	generator.SetSchemaParents(schema)
 	generator.SetSchema(schema)
+	return g.withNames(schema, func() (*generator.GeneratedState, error) {
+		return g.generateUnifiedClient(ctx, schema, schemaVersion)
+	})
+}
+
+func (g *GoGenerator) generateUnifiedClient(ctx context.Context, schema *introspection.Schema, schemaVersion string) (*generator.GeneratedState, error) {
 	if g.Config.PackageImport == "" {
 		return nil, fmt.Errorf("package import path is required")
 	}
@@ -49,8 +55,10 @@ func (g *GoGenerator) GenerateUnifiedClient(ctx context.Context, schema *introsp
 	}
 	address := bound.Ref
 	if bound.Kind != generator.ModuleKindGit {
+		// A path from the workspace root is absolute; a module's client
+		// names its dependency by an explicit relative path from the module.
 		address = bound.Path
-		if address != "" && !strings.HasPrefix(address, "/") {
+		if address != "" && !strings.HasPrefix(address, "/") && !relativeAddress(address) {
 			address = "/" + address
 		}
 	}
@@ -210,6 +218,24 @@ func Load[T core.Loadable[T]](ctx context.Context,client *Client,id core.ID)(T,e
 	return &generator.GeneratedState{Overlay: mfs}, nil
 }
 
+// cgoDisabledEnv is the environment with cgo off, as the module's build
+// compiles it, so generation reads the files that build compiles.
+func cgoDisabledEnv() []string {
+	var env []string
+	for _, setting := range os.Environ() {
+		if !strings.HasPrefix(setting, "CGO_ENABLED=") {
+			env = append(env, setting)
+		}
+	}
+	return append(env, "CGO_ENABLED=0")
+}
+
+// relativeAddress reports whether address is an explicit relative path,
+// such as "./dep", "../dep" or "..".
+func relativeAddress(address string) bool {
+	return address == "." || address == ".." || strings.HasPrefix(address, "./") || strings.HasPrefix(address, "../")
+}
+
 // moduleCoreQueryTemplate renders a module's core Query fields as methods
 // that forward to dagger.io/dagger/core's Query.
 const moduleCoreQueryTemplate = `
@@ -251,17 +277,19 @@ const moduleCoreQueryTemplate = `
 func moduleCoreQuery(schema *introspection.Schema, schemaVersion string, cfg generator.Config) (string, error) {
 	core := schema.Exclude(schema.DependencyNames()...)
 	query := core.Query()
+	funcs := templates.GoTemplateFuncs(core, schema, schemaVersion, cfg)
 	if methods := cfg.ModuleConfig.CoreQueryMethods; methods != nil {
+		formatName := funcs["FormatName"].(func(string) string)
 		offered := *query
 		offered.Fields = nil
 		for _, field := range query.Fields {
-			if methods[templates.FormatName(field.Name)] {
+			if methods[formatName(field.Name)] {
 				offered.Fields = append(offered.Fields, field)
 			}
 		}
 		query = &offered
 	}
-	tmpl, err := template.New("module-core-query").Funcs(templates.GoTemplateFuncs(core, schema, schemaVersion, cfg)).Parse(moduleCoreQueryTemplate)
+	tmpl, err := template.New("module-core-query").Funcs(funcs).Parse(moduleCoreQueryTemplate)
 	if err != nil {
 		return "", err
 	}
@@ -467,12 +495,7 @@ func addAuthorCoreAliases(ctx context.Context, cfg generator.Config, coreNames, 
 	}
 	cmd := exec.CommandContext(ctx, "go", "list", "-deps", "-json=Dir,GoFiles,CgoFiles", "./...")
 	cmd.Dir = cfg.OutputDir
-	for _, setting := range os.Environ() {
-		if !strings.HasPrefix(setting, "CGO_ENABLED=") {
-			cmd.Env = append(cmd.Env, setting)
-		}
-	}
-	cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	cmd.Env = cgoDisabledEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -515,8 +538,10 @@ func addAuthorCoreAliases(ctx context.Context, cfg generator.Config, coreNames, 
 			if err != nil {
 				return err
 			}
-			if path == cfg.PackageImport {
-				name := "dagger"
+			// Module codecs spell a core type through internal/dagger, also
+			// when the author names it through dagger.io/dagger/core.
+			if path == cfg.PackageImport || path == "dagger.io/dagger/core" {
+				name := filepath.Base(path)
 				if spec.Name != nil {
 					name = spec.Name.Name
 				}
