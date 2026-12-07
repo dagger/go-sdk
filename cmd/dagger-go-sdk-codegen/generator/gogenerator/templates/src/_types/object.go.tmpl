@@ -40,6 +40,19 @@ func (r *{{ .Name | FormatName }}) WithGraphQLQuery(q *querybuilder.Selection) *
 	}
 }
 
+{{- if and MemoizeIDs IsCoreLibrary }}
+{{- range $field := .Fields }}
+{{- if eq $field.Name "id" }}
+
+// withLoadedID is the {{ $.Name | FormatName }} that q, a query of the node whose
+// ID is id, selects, knowing that ID (Loaded).
+func (r *{{ $.Name | FormatName }}) withLoadedID(q *querybuilder.Selection, id ID) *{{ $.Name | FormatName }} {
+	return &{{ $.Name | FormatName }}{query: q, id: &id}
+}
+{{- end }}
+{{- end }}
+{{- end }}
+
 
 {{ range $field := .Fields }}
 {{- if HasOptionals $field.Args }}
@@ -147,6 +160,8 @@ return new({{ $field | IDHandleClient }}).WithGraphQLQuery(selectNode(q.Root(), 
 {{- else }}
 return &{{ $field | IDHandleClient }}{
 		query: selectNode(q.Root(), id, "{{ $field | IDHandleType }}"),
+		{{- /* The ID is already known: keep it, so that passing this object as an argument doesn't ask the engine for it again. */}}
+		id: &id,
 	}
 {{- end }}, nil
 
@@ -159,22 +174,24 @@ return &{{ $field | IDHandleClient }}{
 	if objectID == nil {
 		return nil, nil
 	}
+	{{- /* The fragment selects the schema's type, which its Go name can spell differently. */ -}}
+	{{- $schemaTypeName := $field.TypeRef.Name }}
 	{{- if IsInterfaceRef $field.TypeRef }}
 	{{- if IsSharedCoreObject $field.TypeRef }}
-return new({{ $typeName | InterfaceClientName }}).WithGraphQLQuery(selectNode(q.Root(), *objectID, "{{ $typeName }}"))
+return new({{ $typeName | InterfaceClientName }}).WithGraphQLQuery(selectNode(q.Root(), *objectID, "{{ $schemaTypeName }}"))
 {{- else }}
 return &{{ $typeName | InterfaceClientName }}{
-		query: selectNode(q.Root(), *objectID, "{{ $typeName }}"),
+		query: selectNode(q.Root(), *objectID, "{{ $schemaTypeName }}"),
 	}
 {{- end }}, nil
 	{{- else }}
 	{{- if and (IsSharedCoreObject $field.TypeRef) KeepsLoadedIDs }}
 return loaded[*{{ $typeName }}](q, *objectID)
 	{{- else if IsSharedCoreObject $field.TypeRef }}
-return new({{ $typeName }}).WithGraphQLQuery(selectNode(q.Root(), *objectID, "{{ $typeName }}"))
+return new({{ $typeName }}).WithGraphQLQuery(selectNode(q.Root(), *objectID, "{{ $schemaTypeName }}"))
 {{- else }}
 return &{{ $typeName }}{
-		query: selectNode(q.Root(), *objectID, "{{ $typeName }}"),
+		query: selectNode(q.Root(), *objectID, "{{ $schemaTypeName }}"),
 	}
 {{- end }}, nil
 	{{- end }}

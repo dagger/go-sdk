@@ -3,7 +3,7 @@
 > [!NOTE]
 >
 > By default, this version of the Go SDK targets Dagger engine
-> `v1.0.0-beta.27`. See
+> `v1.0.0-beta.31`. See
 > [The release the generated code targets](docs/outside-files.md#the-release-the-generated-code-targets).
 
 A Dagger module for managing Dagger modules and module clients that use the
@@ -20,11 +20,11 @@ generated Dang entrypoint:
 dang = "2.1"
 
 [imports.Dagger]
-dagger = "v1.0.0-beta.27"
+dagger = "v1.0.0-beta.31"
 ```
 
 The `dagger` value is the release the module targets: the SDK's own release,
-v1.0.0-beta.27, or the `targetVersion` setting.
+v1.0.0-beta.31, or the `targetVersion` setting.
 It equals the `DAGGER_CLIENT_VERSION` value in the generated `main.dang`.
 The `dang` value is the Dang language version of the entrypoint source,
 which stays `2.1`.
@@ -94,14 +94,21 @@ entrypoint's own `dang.toml`.
 Released engines from v1.0.0-beta.18 to v1.0.0-beta.25 copy only `.dang`
 files to evaluate an entrypoint, so they ignore this file and serve the
 module at their own version.
-[dagger/dagger#14902](https://github.com/dagger/dagger/pull/14902) and
-[dagger/dagger#14958](https://github.com/dagger/dagger/pull/14958), which are
-not merged, make the engine read the `Dagger` version of this file and serve
-the module at that release.
-With those changes, an entrypoint without a Dagger version gets
-v1.0.0-beta.24, so a module that targets any other release needs the file.
+[dagger/dagger#14958](https://github.com/dagger/dagger/pull/14958), released
+in v1.0.0-beta.27, makes the engine read the `Dagger` version of this file
+and serve the module at that release.
+On those engines, an entrypoint without a Dagger version gets
+v1.0.0-beta.25, and the identifier-casing cut is in v1.0.0-beta.26.
+Every target of this SDK is at or after the cut, so the generated file must
+already be present when codegen asks the engine for the module's names.
+Generation writes it before querying that source and publishes the same file.
 Run `dagger generate` to add the file to a module whose entrypoint an older
 SDK generated.
 
 Parsing the versioned import in this file needs the Dang implementation
 v2.2.0 or later, so older standalone Dang tools can reject the file.
+
+The checks of this repository run on the engine that runs `dagger check`: in
+CI, the latest Dagger release.
+No check runs on an older engine, so the `sourcesFloor` release in
+`versions.toml` is declared but not verified.
