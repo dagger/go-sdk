@@ -1,9 +1,8 @@
 defaultTarget = "v1.0.0-beta.31"
 sourcesFloor = "v1.0.0-beta.26"
-# The dagger/go that generated entrypoint modules build with (daggerGo): its
-# release v0.6.0, the first to build user modules on their go directive's
-# series tag.
-daggerGo = "github.com/dagger/go@490a31514f3fc32ed7360db84a0c52b900b161e5"
+# The dagger/go that generated entrypoint modules build with (daggerGo): the
+# unmerged head of dagger/go#118, until a dagger/go release tag carries it.
+daggerGo = "github.com/dagger/go@0f85eb8a676e3901e647ee211808b889dc168310"
 # The first Dagger release whose manifests list an entrypoint's dependencies.
 # v1.0.0-beta.25 does not.
 daggerGoFloor = "v1.0.0-beta.26"
