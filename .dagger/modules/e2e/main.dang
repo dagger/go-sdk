@@ -41,7 +41,7 @@ type E2e {
   # coreParityCheck.
   let coreParityRef: String! = "84ab48ad7507da275a9b71f2e221fdf85edd62ca"
   """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
-  let sdkTarget: String! = "v1.0.0-beta.31"
+  let sdkTarget: String! = "v1.0.0-beta.32"
 
   let exists(ws: Workspace!, path: String!): Boolean! {
     ws.directory(".", include: [path]).exists(path)
