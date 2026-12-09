@@ -125,6 +125,7 @@ func (funcs goTemplateFuncs) FuncMap() template.FuncMap {
 		"FieldOptionsStructName":  funcs.fieldOptionsStructName,
 		"FieldFunction":           funcs.fieldFunction,
 		"IsArgOptional":           funcs.isArgOptional,
+		"OptionalArgIsSet":        funcs.optionalArgIsSet,
 		"HasOptionals":            funcs.hasOptionals,
 		"IsEnum":                  funcs.isEnum,
 		"IsPointer":               funcs.isPointer,
@@ -384,6 +385,15 @@ func (funcs goTemplateFuncs) hasOptionals(i introspection.InputValues) bool {
 		return i.HasOptionals()
 	}
 	return slices.ContainsFunc(i, funcs.isArgOptional)
+}
+
+// optionalArgIsSet preserves the distinction between nil and an empty list.
+func (funcs goTemplateFuncs) optionalArgIsSet(arg introspection.InputValue) string {
+	field := "opts[i]." + funcs.formatName(arg.Name)
+	if arg.TypeRef.IsList() {
+		return field + " != nil"
+	}
+	return "!querybuilder.IsZeroValue(" + field + ")"
 }
 
 // isArgOptional returns true if a field argument is optional

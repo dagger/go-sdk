@@ -179,11 +179,11 @@ func (r *Address) Directory(opts ...AddressDirectoryOpts) *Directory {
 	q := r.query.Select("directory")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -217,11 +217,11 @@ func (r *Address) File(opts ...AddressFileOpts) *File {
 	q := r.query.Select("file")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -516,7 +516,7 @@ func (r *Agent) Notify(ctx context.Context, subscriber *Agent, opts ...AgentNoti
 	q := r.query.Select("notify")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `on` optional argument
-		if !querybuilder.IsZeroValue(opts[i].On) {
+		if opts[i].On != nil {
 			q = q.Arg("on", opts[i].On)
 		}
 	}
@@ -1273,11 +1273,11 @@ func (r *Changeset) Filter(opts ...ChangesetFilterOpts) *Changeset {
 	q := r.query.Select("filter")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 	}
@@ -1990,7 +1990,7 @@ func (r *Container) AsService(opts ...ContainerAsServiceOpts) *Service {
 	q := r.query.Select("asService")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `args` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Args) {
+		if opts[i].Args != nil {
 			q = q.Arg("args", opts[i].Args)
 		}
 		// `useEntrypoint` optional argument
@@ -2043,7 +2043,7 @@ func (r *Container) AsTarball(opts ...ContainerAsTarballOpts) *File {
 	q := r.query.Select("asTarball")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `platformVariants` optional argument
-		if !querybuilder.IsZeroValue(opts[i].PlatformVariants) {
+		if opts[i].PlatformVariants != nil {
 			q = q.Arg("platformVariants", opts[i].PlatformVariants)
 		}
 		// `forcedCompression` optional argument
@@ -2294,7 +2294,7 @@ func (r *Container) Export(ctx context.Context, path string, opts ...ContainerEx
 	q := r.query.Select("export")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `platformVariants` optional argument
-		if !querybuilder.IsZeroValue(opts[i].PlatformVariants) {
+		if opts[i].PlatformVariants != nil {
 			q = q.Arg("platformVariants", opts[i].PlatformVariants)
 		}
 		// `forcedCompression` optional argument
@@ -2344,7 +2344,7 @@ func (r *Container) ExportImage(ctx context.Context, name string, opts ...Contai
 	q := r.query.Select("exportImage")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `platformVariants` optional argument
-		if !querybuilder.IsZeroValue(opts[i].PlatformVariants) {
+		if opts[i].PlatformVariants != nil {
 			q = q.Arg("platformVariants", opts[i].PlatformVariants)
 		}
 		// `forcedCompression` optional argument
@@ -2711,7 +2711,7 @@ func (r *Container) Publish(ctx context.Context, address string, opts ...Contain
 	q := r.query.Select("publish")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `platformVariants` optional argument
-		if !querybuilder.IsZeroValue(opts[i].PlatformVariants) {
+		if opts[i].PlatformVariants != nil {
 			q = q.Arg("platformVariants", opts[i].PlatformVariants)
 		}
 		// `forcedCompression` optional argument
@@ -2843,7 +2843,7 @@ func (r *Container) Terminal(opts ...ContainerTerminalOpts) *Container {
 	q := r.query.Select("terminal")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `cmd` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Cmd) {
+		if opts[i].Cmd != nil {
 			q = q.Arg("cmd", opts[i].Cmd)
 		}
 		// `experimentalPrivilegedNesting` optional argument
@@ -2901,11 +2901,11 @@ func (r *Container) Up(ctx context.Context, opts ...ContainerUpOpts) error {
 			q = q.Arg("random", opts[i].Random)
 		}
 		// `ports` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Ports) {
+		if opts[i].Ports != nil {
 			q = q.Arg("ports", opts[i].Ports)
 		}
 		// `args` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Args) {
+		if opts[i].Args != nil {
 			q = q.Arg("args", opts[i].Args)
 		}
 		// `useEntrypoint` optional argument
@@ -3023,11 +3023,11 @@ func (r *Container) WithDirectory(path string, source *Directory, opts ...Contai
 	q := r.query.Select("withDirectory")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -4223,7 +4223,7 @@ func (r *CurrentModule) Generators(opts ...CurrentModuleGeneratorsOpts) *Generat
 	q := r.query.Select("generators")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -4310,11 +4310,11 @@ func (r *CurrentModule) Workdir(path string, opts ...CurrentModuleWorkdirOpts) *
 	q := r.query.Select("workdir")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -4685,7 +4685,7 @@ func (r *Directory) DockerBuild(opts ...DirectoryDockerBuildOpts) *Container {
 			q = q.Arg("platform", opts[i].Platform)
 		}
 		// `buildArgs` optional argument
-		if !querybuilder.IsZeroValue(opts[i].BuildArgs) {
+		if opts[i].BuildArgs != nil {
 			q = q.Arg("buildArgs", opts[i].BuildArgs)
 		}
 		// `target` optional argument
@@ -4693,7 +4693,7 @@ func (r *Directory) DockerBuild(opts ...DirectoryDockerBuildOpts) *Container {
 			q = q.Arg("target", opts[i].Target)
 		}
 		// `secrets` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Secrets) {
+		if opts[i].Secrets != nil {
 			q = q.Arg("secrets", opts[i].Secrets)
 		}
 		// `noInit` optional argument
@@ -4816,11 +4816,11 @@ func (r *Directory) Filter(opts ...DirectoryFilterOpts) *Directory {
 	q := r.query.Select("filter")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -4944,11 +4944,11 @@ func (r *Directory) Search(ctx context.Context, pattern string, opts ...Director
 	q := r.query.Select("search")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `paths` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Paths) {
+		if opts[i].Paths != nil {
 			q = q.Arg("paths", opts[i].Paths)
 		}
 		// `globs` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Globs) {
+		if opts[i].Globs != nil {
 			q = q.Arg("globs", opts[i].Globs)
 		}
 		// `literal` optional argument
@@ -5080,7 +5080,7 @@ func (r *Directory) Terminal(opts ...DirectoryTerminalOpts) *Directory {
 			q = q.Arg("container", opts[i].Container)
 		}
 		// `cmd` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Cmd) {
+		if opts[i].Cmd != nil {
 			q = q.Arg("cmd", opts[i].Cmd)
 		}
 		// `experimentalPrivilegedNesting` optional argument
@@ -5133,11 +5133,11 @@ func (r *Directory) WithDirectory(path string, source *Directory, opts ...Direct
 	q := r.query.Select("withDirectory")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -7213,11 +7213,11 @@ func (r *File) Search(ctx context.Context, pattern string, opts ...FileSearchOpt
 			q = q.Arg("limit", opts[i].Limit)
 		}
 		// `paths` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Paths) {
+		if opts[i].Paths != nil {
 			q = q.Arg("paths", opts[i].Paths)
 		}
 		// `globs` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Globs) {
+		if opts[i].Globs != nil {
 			q = q.Arg("globs", opts[i].Globs)
 		}
 	}
@@ -7602,7 +7602,7 @@ func (r *Function) WithArg(name string, typeDef *TypeDef, opts ...FunctionWithAr
 			q = q.Arg("defaultPath", opts[i].DefaultPath)
 		}
 		// `ignore` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Ignore) {
+		if opts[i].Ignore != nil {
 			q = q.Arg("ignore", opts[i].Ignore)
 		}
 		// `sourceMap` optional argument
@@ -9495,7 +9495,7 @@ func (r *GitRef) Log(ctx context.Context, opts ...GitRefLogOpts) ([]GitCommit, e
 			q = q.Arg("limit", opts[i].Limit)
 		}
 		// `paths` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Paths) {
+		if opts[i].Paths != nil {
 			q = q.Arg("paths", opts[i].Paths)
 		}
 		// `base` optional argument
@@ -9779,7 +9779,7 @@ func (r *GitRepository) Branches(ctx context.Context, opts ...GitRepositoryBranc
 	q := r.query.Select("branches")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `patterns` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Patterns) {
+		if opts[i].Patterns != nil {
 			q = q.Arg("patterns", opts[i].Patterns)
 		}
 	}
@@ -9925,7 +9925,7 @@ func (r *GitRepository) Tags(ctx context.Context, opts ...GitRepositoryTagsOpts)
 	q := r.query.Select("tags")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `patterns` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Patterns) {
+		if opts[i].Patterns != nil {
 			q = q.Arg("patterns", opts[i].Patterns)
 		}
 	}
@@ -10288,11 +10288,11 @@ func (r *Host) Directory(path string, opts ...HostDirectoryOpts) *Directory {
 	q := r.query.Select("directory")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `noCache` optional argument
@@ -10448,7 +10448,7 @@ func (r *Host) Tunnel(service *Service, opts ...HostTunnelOpts) *Service {
 			q = q.Arg("native", opts[i].Native)
 		}
 		// `ports` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Ports) {
+		if opts[i].Ports != nil {
 			q = q.Arg("ports", opts[i].Ports)
 		}
 	}
@@ -11602,7 +11602,7 @@ func (r *LLM) WithTools(object Node, opts ...LLMWithToolsOpts) *LLM {
 	q := r.query.Select("withTools")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `except` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Except) {
+		if opts[i].Except != nil {
 			q = q.Arg("except", opts[i].Except)
 		}
 	}
@@ -12531,7 +12531,7 @@ func (r *Module) Checks(opts ...ModuleChecksOpts) *CheckGroup {
 	q := r.query.Select("checks")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `noGenerate` optional argument
@@ -12658,7 +12658,7 @@ func (r *Module) Generators(opts ...ModuleGeneratorsOpts) *GeneratorGroup {
 	q := r.query.Select("generators")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -12877,7 +12877,7 @@ func (r *Module) Services(opts ...ModuleServicesOpts) *UpGroup {
 	q := r.query.Select("services")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -15882,7 +15882,7 @@ func (r *Service) Terminal(opts ...ServiceTerminalOpts) *Service {
 	q := r.query.Select("terminal")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `cmd` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Cmd) {
+		if opts[i].Cmd != nil {
 			q = q.Arg("cmd", opts[i].Cmd)
 		}
 	}
@@ -15910,7 +15910,7 @@ func (r *Service) Up(ctx context.Context, opts ...ServiceUpOpts) error {
 	q := r.query.Select("up")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `ports` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Ports) {
+		if opts[i].Ports != nil {
 			q = q.Arg("ports", opts[i].Ports)
 		}
 		// `random` optional argument
@@ -17403,11 +17403,11 @@ func (r *Workspace) Agents(opts ...WorkspaceAgentsOpts) *AgentMiddlewareGroup {
 	q := r.query.Select("agents")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 	}
@@ -17457,11 +17457,11 @@ func (r *Workspace) Checks(opts ...WorkspaceChecksOpts) *CheckGroup {
 	q := r.query.Select("checks")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `skip` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Skip) {
+		if opts[i].Skip != nil {
 			q = q.Arg("skip", opts[i].Skip)
 		}
 		// `noGenerate` optional argument
@@ -17499,7 +17499,7 @@ func (r *Workspace) CompareCommitsFrom(ctx context.Context, source *Workspace, o
 	q := r.query.Select("compareCommitsFrom")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `commits` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Commits) {
+		if opts[i].Commits != nil {
 			q = q.Arg("commits", opts[i].Commits)
 		}
 		// `maxCommits` optional argument
@@ -17630,11 +17630,11 @@ func (r *Workspace) Directory(path string, opts ...WorkspaceDirectoryOpts) *Dire
 	q := r.query.Select("directory")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 		// `gitignore` optional argument
@@ -17741,7 +17741,7 @@ func (r *Workspace) FindRoots(ctx context.Context, markers []string, opts ...Wor
 			q = q.Arg("start", opts[i].Start)
 		}
 		// `exclude` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Exclude) {
+		if opts[i].Exclude != nil {
 			q = q.Arg("exclude", opts[i].Exclude)
 		}
 	}
@@ -17798,7 +17798,7 @@ func (r *Workspace) Generators(opts ...WorkspaceGeneratorsOpts) *GeneratorGroup 
 	q := r.query.Select("generators")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -17885,7 +17885,7 @@ func (r *Workspace) Migrate(opts ...WorkspaceMigrateOpts) *WorkspaceMigration {
 	q := r.query.Select("migrate")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `modules` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Modules) {
+		if opts[i].Modules != nil {
 			q = q.Arg("modules", opts[i].Modules)
 		}
 	}
@@ -18057,11 +18057,11 @@ func (r *Workspace) Search(ctx context.Context, pattern string, opts ...Workspac
 	q := r.query.Select("search")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `paths` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Paths) {
+		if opts[i].Paths != nil {
 			q = q.Arg("paths", opts[i].Paths)
 		}
 		// `globs` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Globs) {
+		if opts[i].Globs != nil {
 			q = q.Arg("globs", opts[i].Globs)
 		}
 		// `literal` optional argument
@@ -18139,7 +18139,7 @@ func (r *Workspace) Services(opts ...WorkspaceServicesOpts) *UpGroup {
 	q := r.query.Select("services")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -18179,7 +18179,7 @@ func (r *Workspace) Terminals(opts ...WorkspaceTerminalsOpts) *TerminalGroup {
 	q := r.query.Select("terminals")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `include` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Include) {
+		if opts[i].Include != nil {
 			q = q.Arg("include", opts[i].Include)
 		}
 	}
@@ -18295,7 +18295,7 @@ func (r *Workspace) WithCommitsFrom(source *Workspace, opts ...WorkspaceWithComm
 	q := r.query.Select("withCommitsFrom")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `commits` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Commits) {
+		if opts[i].Commits != nil {
 			q = q.Arg("commits", opts[i].Commits)
 		}
 		// `maxCommits` optional argument
@@ -18368,7 +18368,7 @@ func (r *Workspace) WithConfigValue(key string, value string, opts ...WorkspaceW
 	q := r.query.Select("withConfigValue")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `values` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Values) {
+		if opts[i].Values != nil {
 			q = q.Arg("values", opts[i].Values)
 		}
 		// `here` optional argument
@@ -18671,7 +18671,7 @@ func (r *Workspace) WithUpdatedClients(opts ...WorkspaceWithUpdatedClientsOpts) 
 	q := r.query.Select("withUpdatedClients")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `modules` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Modules) {
+		if opts[i].Modules != nil {
 			q = q.Arg("modules", opts[i].Modules)
 		}
 		// `all` optional argument
@@ -18727,7 +18727,7 @@ func (r *Workspace) WithUpdatedModules(opts ...WorkspaceWithUpdatedModulesOpts) 
 	q := r.query.Select("withUpdatedModules")
 	for i := len(opts) - 1; i >= 0; i-- {
 		// `names` optional argument
-		if !querybuilder.IsZeroValue(opts[i].Names) {
+		if opts[i].Names != nil {
 			q = q.Arg("names", opts[i].Names)
 		}
 		// `version` optional argument
