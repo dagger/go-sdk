@@ -23,6 +23,9 @@ type E2e {
   """Checks for modules whose build reads files outside the module directory."""
   sources: SourcesChecks! { SourcesChecks }
 
+  """Checks for the files scopeSources lists."""
+  scopeSources: ScopeSourcesChecks! { ScopeSourcesChecks }
+
   """Checks for the release a module targets."""
   target: TargetChecks! { TargetChecks }
 
