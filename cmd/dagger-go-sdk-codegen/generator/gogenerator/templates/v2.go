@@ -174,8 +174,8 @@ type v2Module struct {
 	// module, instead of a go build of its own.
 	daggerGo bool
 	// goCacheVolumes mounts Go module and build cache volumes around the go
-	// build, for a target whose engines can't run dagger/go's per-package
-	// build. Without them, the build is the one exec, cached by its inputs.
+	// build, for a module whose process is built without dagger/go. Without
+	// them, the build is the one exec, cached by its inputs alone.
 	goCacheVolumes bool
 	// codeDir is the module's Go code directory, relative to the module
 	// directory that holds its manifest: "." unless the manifest names a
