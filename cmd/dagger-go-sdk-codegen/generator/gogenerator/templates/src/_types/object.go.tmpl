@@ -112,7 +112,14 @@ type {{ $field | FieldOptionsStructName }} struct {
         {{- end }}
     }
     {{- end }}
+	{{- /* The engine allocates a listener on each evaluation of socketListener.
+	       Selecting through node(id:) resolves that ID once, so the listener
+	       and every socket built from it share one allocation. */}}
+	{{- if and (eq $.Name "Query") (eq $field.Name "socketListener") (eq ($field.TypeRef | FormatOutputType) "SocketListener") }}
+	q := selectNode(r.query.Root(), &SocketListener{query: r.query.Select("socketListener")}, "SocketListener")
+	{{- else }}
 	q := r.query.Select("{{ $field.Name }}")
+	{{- end }}
 	{{- $refetchWhen := and MemoizeIDs (not $convertID) (not (IsNullableObject $field.TypeRef)) (or (IsInterfaceRef $field.TypeRef) $field.TypeRef.IsObject) $field.Directives.ReevaluateWhen }}
 	{{- if $refetchWhen }}
 	refetchID := r.refetchID
