@@ -20,6 +20,18 @@ const reevaluateSchemaJSON = `
   {"kind": "SCALAR", "name": "String"},
   {"kind": "SCALAR", "name": "Boolean"},
   {
+    "kind": "OBJECT", "name": "Query",
+    "fields": [
+      {"name": "socketListener", "args": [], "type": {"kind": "NON_NULL", "ofType": {"kind": "OBJECT", "name": "SocketListener"}}, "directives": [{"name": "reevaluate", "args": []}]}
+    ]
+  },
+  {
+    "kind": "OBJECT", "name": "SocketListener",
+    "fields": [
+      {"name": "id", "args": [], "type": {"kind": "NON_NULL", "ofType": {"kind": "SCALAR", "name": "ID"}}}
+    ]
+  },
+  {
     "kind": "OBJECT", "name": "File", "description": "",
     "fields": [
       {"name": "id", "description": "", "args": [], "type": {"kind": "NON_NULL", "ofType": {"kind": "SCALAR", "name": "ID"}}}
@@ -119,4 +131,10 @@ func TestCoreLibraryObjectsKeepLoadedIDs(t *testing.T) {
 	return &File{query: q, id: &id}
 }`))
 	}
+}
+
+func TestSocketListenerSharesOneLazyID(t *testing.T) {
+	schema := loadReevaluateSchema(t, true)
+	query := renderTemplate(t, parseTemplateFiles(t, schema, "_types/object.go.tmpl"), schema.Types.Get("Query"))
+	require.Contains(t, query, `selectNode(r.query.Root(), &SocketListener{query: r.query.Select("socketListener")}, "SocketListener")`)
 }
