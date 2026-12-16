@@ -16,9 +16,8 @@ type SourcesChecks {
 
   """
   The generated entrypoint returns the files the build reads outside the
-  module from sources, and the manifest includes the same files, for an
-  engine that reads include in place of sources. The entrypoint builds with
-  dagger/go from the module context, and the module regenerates without
+  module from sources, and the manifest has no include. The entrypoint builds
+  with dagger/go from the module context, and the module regenerates without
   changes. Generation writes no file outside the module.
   """
   generateCheck(ws: Workspace!): Void @check {
@@ -44,7 +43,7 @@ type SourcesChecks {
     }
     assert("the manifest is not the entrypoint manifest with dagger/go") {
       ready.file("dagger-module.toml").contents.hasPrefix(
-        "name = \"include-app\"\ninclude = [\"../lib/go.mod\", \"../lib/greet/*.go\", \"../lib/greet/*.h\", \"../lib/greet/*.s\", \"../lib/greet/*.syso\", \"../lib/greet/greeting.txt\", \"!../**/*_test.go\", \"**/*_test.go\"]\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./internal/dagger/entrypoint\"\n\n[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@")
+        "name = \"include-app\"\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./internal/dagger/entrypoint\"\n\n[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@")
     }
     assert("generation changed main.go") {
       ready.file("main.go").contents == input.file("main.go").contents
@@ -123,8 +122,9 @@ type SourcesChecks {
   }
 
   """
-  Generation replaces the include list of a migrated manifest: the local
-  replace directives of go.mod select the files outside the module directory.
+  Generation drops the include list of a migrated manifest, in either format,
+  and writes none: the entrypoint's sources returns the files the local
+  replace directives of go.mod select outside the module directory.
   """
   manifestIncludeCheck(ws: Workspace!): Void @check {
     [
@@ -133,10 +133,14 @@ type SourcesChecks {
     ].each { file =>
       let ready = generated(ws.withNewFile("/" + appPath + "/" + (file[0] ?? ""), file[1] ?? ""))
       let manifest = ready.file("dagger-module.toml").contents
-      assert((file[0] ?? "") + ": generation kept the old include, lacks the replace's, or lacks the entrypoint:\n" + manifest) {
+      assert((file[0] ?? "") + ": generation kept the old include, wrote one, or lacks the entrypoint:\n" + manifest) {
         manifest.contains("../shared") == false and manifest.contains("./data") == false and
-          manifest.contains("include = [\"../lib/go.mod\", \"../lib/greet/*.go\", \"../lib/greet/*.h\", \"../lib/greet/*.s\", \"../lib/greet/*.syso\", \"../lib/greet/greeting.txt\", \"!../**/*_test.go\", \"**/*_test.go\"]") and manifest.contains("[entrypoint]") and
+          manifest.contains("include = ") == false and manifest.contains("[entrypoint]") and
           ready.directory(".").exists("dagger.json") == false
+      }
+      let entrypoint = ready.file("internal/dagger/entrypoint/main.dang").contents
+      assert((file[0] ?? "") + ": the entrypoint's sources lacks the replace's files") {
+        entrypoint.contains("lib/go.mod")
       }
     }
     null

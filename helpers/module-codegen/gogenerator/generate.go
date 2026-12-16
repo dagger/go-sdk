@@ -66,12 +66,7 @@ type GenerateConfig struct {
 	// RemovedPath, when set, names a file that receives the module-relative
 	// paths of the generated files this run removed, one per line. The caller
 	// merges the remaining files back, so it needs the list to remove the rest.
-	RemovedPath string
-	// IncludePath, when set, names a file that receives the module manifest's
-	// include list, one pattern per line, relative to the module directory:
-	// what the module's build reads outside it, which the entrypoint's sources
-	// also returns. It is empty when the build reads nothing outside.
-	IncludePath   string
+	RemovedPath   string
 	UnifiedClient bool
 	// GlobalClient emits the compatibility unqualified dag API.
 	GlobalClient bool
@@ -278,8 +273,8 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 	if err != nil {
 		return err
 	}
-	// The include list and the entrypoint's sources name paths from the
-	// module directory, and they are found from the Go code's.
+	// The entrypoint's sources names paths from the module directory, and they
+	// are found from the Go code's.
 	if codeDir := sourceSubpath(cfg); codeDir != "" && len(includes.Include) > 0 {
 		return fmt.Errorf("%s: a module whose Go code is in a subdirectory of its directory (%s) cannot read files outside that subdirectory; move the code to the module directory, or remove what it reads from outside", includes.Include[0].Position, codeDir)
 	}
@@ -385,15 +380,6 @@ func generate(ctx context.Context, cfg GenerateConfig) error {
 			err = fmt.Errorf("%w; the module's code uses the global dag: set globalClient = true in the scope's settings in dagger.toml", err)
 		}
 		return withWarnings(err, untidied.Warnings)
-	}
-	if cfg.IncludePath != "" {
-		var list bytes.Buffer
-		for _, pattern := range templates.ManifestInclude(sources) {
-			list.WriteString(pattern + "\n")
-		}
-		if err := os.WriteFile(cfg.IncludePath, list.Bytes(), 0o644); err != nil {
-			return fmt.Errorf("write manifest include list: %w", err)
-		}
 	}
 	if cfg.RemovedPath != "" {
 		var list bytes.Buffer

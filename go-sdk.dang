@@ -127,9 +127,10 @@ type GoSdk {
   Generating a scope reads its directory and the Go modules it is in, with
   .gitignore applied, the ignored files that it looks at by name or that
   ownership records name, and the go.mod files that decide which Go module a
-  directory is in. A module also reads what its manifest includes, and a module
-  with a runtime what the engine loads it with. Client modules are read through
-  their module sources, which are not listed here.
+  directory is in. A module also reads the files outside its directory that its
+  generated entrypoint's sources function returns, and a module with a runtime
+  what the engine loads it with. Client modules are read through their module
+  sources, which are not listed here.
 
   `dagger check` calls this to tell whether a change affects the check that
   generated files are up to date.
@@ -140,7 +141,7 @@ type GoSdk {
     if (scopes.isEmpty) { return directory }
     let root = ws.withWorkdir(".")
     # Every scope is read at once: a read per scope costs several times as much.
-    let metadata = root.directory(".", include: ["**/go.mod", "**/dagger-module.toml", "**/dagger.json", "**/.dagger-generated.json"], exclude: ["**/.git"])
+    let metadata = root.directory(".", include: ["**/go.mod", "**/dagger-module.toml", "**/dagger.json", "**/.dagger-generated.json", "**/" + entrypointPath + "/main.dang"], exclude: ["**/.git"])
     let present = metadata.glob(pattern: "**")
     let described = modules.map { scope => describedModule(metadata, present, scope) }
 
@@ -205,19 +206,31 @@ type GoSdk {
     }
     let code = under(scope, codeSubpathOf(manifest))
     let fields = (manifest :: Dagger.JSONValue!).fields
-    let recorded = present.contains(toml) and fields.contains("include")
-    let includes: [String!]! = if (recorded) {
-      JSON.decode(toString((manifest :: Dagger.JSONValue!).field(["include"]).contents)) :: [String!]!
-    } else { [] :: [String!]! }
+    let entrypoint = under(code, entrypointPath + "/main.dang")
     {{
       scope: scope,
       code: code,
       runtime: fields.contains("runtime") or fields.contains("sdk"),
-      # An exclusion of one module's list must not apply to another's, so
-      # more is read than the module includes.
-      includes: includes.reject { pattern => pattern.hasPrefix("!") }.map { pattern => joined(scope, pattern) },
+      includes: if (present.contains(entrypoint)) { outsideFiles(scope, metadata.file(entrypoint).contents) } else { [] :: [String!]! },
       looksAt: lookedAt(scope, code),
     }}
+  }
+
+  """
+  The patterns, from the root of the workspace, of the files outside the module
+  directory at scope that the generated entrypoint's sources function returns.
+  writeSources writes them as the include argument of one workspace.directory
+  call, relative to the directory that call names. Exclusions are not applied,
+  so more is read than sources returns.
+  """
+  let outsideFiles(scope: String!, entrypoint: String!): [String!]! {
+    let afterSources = entrypoint.split("pub sources(workspace: Workspace!): Directory! {\n")[1] ?? ""
+    let body = afterSources.split("\n  }\n")[0] ?? ""
+    let listed = body.split("include: [")[1]
+    if (listed == null) { return [] :: [String!]! }
+    let patterns = JSON.decode("[" + ((listed ?? "").split("],\n")[0] ?? "") + "]") :: [String!]!
+    let anchor = (body.split("workspace.directory(\"")[1] ?? "").split("\"")[0] ?? "."
+    patterns.map { pattern => joined(scope, anchor + "/" + pattern) }
   }
 
   """
@@ -1080,7 +1093,6 @@ type GoSdk {
       "--unified=" + JSON.encode(unified),
       "--global-client=" + JSON.encode(globalClient ?? false),
       "--removed-list", "/removed.txt",
-      "--include-list", "/include.txt",
     ])
     # The generator reports a development exception on its standard output.
     let notes = codegen.stdout.trimSpace
@@ -1116,33 +1128,13 @@ type GoSdk {
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
       .generate(withDangConfig(pruned, target, entrypointSource), lock: false, legacyJson: false)
-    let includedManifest = withManifestInclude(manifested, codegen.file("/include.txt"))
-    if (deps.length == 0) { return includedManifest }
+    if (deps.length == 0) { return manifested }
     # The entrypoint's dependencies, which manifest version 2 lists without a
     # runtime; sdk-helpers writes dependencies only with one.
     let tables = deps.map { dep =>
       "\n[[dependencies]]\nname = " + JSON.encode(dep.moduleOriginalName) + "\nsource = " + JSON.encode(dependencySource(dep, scopePath)) + "\n"
     }.join("")
-    mergeGenerated(includedManifest, directory.withNewFile("dagger-module.toml", includedManifest.file("dagger-module.toml").contents + tables))
-  }
-
-  """
-  The manifest at ws.cwd with the include list the generator wrote: the files
-  the module's build reads outside its directory, which the entrypoint's
-  sources also returns. An engine that reads include loads them with the
-  module and skips sources, even for an empty list; an older engine ignores
-  include and runs sources. sdk-helpers writes the name first, so include
-  follows it, before any table.
-  """
-  let withManifestInclude(ws: Workspace!, list: File!): Workspace! {
-    let patterns = lines(list)
-    let toml = ws.file("dagger-module.toml").contents
-    let withInclude = toml.split("\n").map { line =>
-      if (line.hasPrefix("name = ")) {
-        line + "\ninclude = [" + patterns.map { p => JSON.encode(p) }.join(", ") + "]"
-      } else { line }
-    }.join("\n")
-    mergeGenerated(ws, directory.withNewFile("dagger-module.toml", withInclude))
+    mergeGenerated(manifested, directory.withNewFile("dagger-module.toml", manifested.file("dagger-module.toml").contents + tables))
   }
 
   let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!): Workspace! {
