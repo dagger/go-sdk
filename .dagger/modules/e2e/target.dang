@@ -197,6 +197,16 @@ type TargetChecks {
     assert("removing the setting did not return to the SDK's release:\n" + unpinned.file("go.mod").contents) {
       pins(unpinned, sdkTarget) and declares(unpinned, sdkTarget)
     }
+    assert("the SDK's release does not list dagger/go in dang.toml only:\n" + unpinned.file(dangConfigPath).contents) {
+      unpinned.file("dagger-module.toml").contents.contains("[[dependencies]]") == false and
+        dangConfig(unpinned, dangConfigPath).field(["imports", "Dagger", "modules", "go", "source"]).asString.hasPrefix("github.com/dagger/go@")
+    }
+    let repinned = goSdk(targetVersion: floor).generateScope(ws: unpinned, isModule: true, name: name, clients: [])
+    let manifest = repinned.file("dagger-module.toml").contents
+    assert("the floor does not list dagger/go in the manifest only:\n" + manifest) {
+      repinned.file(dangConfigPath).contents.contains("modules") == false and
+        manifest.split("[[dependencies]]").length == 2 and manifest.contains("[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@")
+    }
     null
   }
 

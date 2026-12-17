@@ -456,6 +456,10 @@ type EntrypointChecks {
     assert("the floor module's library is not pinned:\n" + older.file("go.mod").contents) {
       older.file("go.mod").contents.contains("dagger.io/dagger v1.0.0-beta.26\n")
     }
+    assert("the floor module does not list dagger/go in its manifest only:\n" + older.file("dagger-module.toml").contents) {
+      older.file("dagger-module.toml").contents.contains("[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@") and
+        dangConfig(older).field(["imports", "Dagger"]).fields.contains("modules") == false
+    }
     ["Host", "Engine", "CurrentWorkspace"].each { call =>
       let calling = input.withNewFile("main_client.go", "package generate_app\n\nvar _ = dag." + call + "()\n")
       let refused = unifiedGlobalApp(calling).file("dagger.gen.go").contents rescue { err: Error => err.message }
