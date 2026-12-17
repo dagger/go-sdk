@@ -1130,11 +1130,15 @@ type GoSdk {
     # are removed here, relative to the module's Go code.
     let removed = codegen.file("/removed.txt").contents.split("\n").filter { p => p != "" }
     let pruned = removed.reduce(merged) { current, p => current.withoutFile(p) }.withWorkdir(scopePath)
+    # The engines of older targets read the entrypoint's dependencies only
+    # from the manifest.
+    let inDangConfig = !releasePrecedes(target, versions.dangDependenciesFloor)
+    let configDeps = if (inDangConfig) { deps } else { [] :: [ModuleSource!]! }
     let manifested = sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
-      .generate(withDangConfig(pruned, target, entrypointSource), lock: false, legacyJson: false)
-    if (deps.length == 0) { return manifested }
+      .generate(withDangConfig(pruned, target, entrypointSource, configDeps), lock: false, legacyJson: false)
+    if (deps.length == 0 or inDangConfig) { return manifested }
     # The entrypoint's dependencies, which manifest version 2 lists without a
     # runtime; sdk-helpers writes dependencies only with one.
     let tables = deps.map { dep =>
@@ -1143,11 +1147,12 @@ type GoSdk {
     mergeGenerated(manifested, directory.withNewFile("dagger-module.toml", manifested.file("dagger-module.toml").contents + tables))
   }
 
-  let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!): Workspace! {
+  let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!, deps: [ModuleSource!]!): Workspace! {
     let scope = ws.withWorkdir(normalizePath(normalizePath(ws.cwd) + "/" + entrypointSource))
     let configured = sdkHelpers.loadDangConfig(scope)
       .withVersion(dangLanguage)
       .withDaggerImport(name: "Dagger", version: target)
+      .withDaggerModules(ws: scope, name: "Dagger", modules: deps)
       .generate(scope)
     if (exists(scope, "dang.toml") and configured.file("dang.toml").contents == scope.file("dang.toml").contents) {
       return ws
@@ -1259,7 +1264,7 @@ type GoSdk {
     let seed = if (exists(ws, config)) {
       directory.withFile(path + "/dang.toml", ws.file(config))
     } else { directory.withDirectory(path, directory) }
-    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), target, entrypointSource)
+    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), target, entrypointSource, [] :: [ModuleSource!]!)
     sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
@@ -1666,6 +1671,11 @@ type Versions {
   dependencies, which daggerGo writes.
   """
   pub daggerGoFloor: String!
+  """
+  The first Dagger release that reads an entrypoint's dependencies from its
+  dang.toml, where daggerGo is written from that release on.
+  """
+  pub dangDependenciesFloor: String!
   """
   The image generated entrypoints run a module's calls in, by digest.
   """

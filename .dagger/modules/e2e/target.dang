@@ -141,8 +141,8 @@ type TargetChecks {
       "// +get\nfunc (items *Items) Lookup(key string) *Item { return &Item{Name: key} }\n\n" +
       "type Item struct{ Name string }\n")
     let generated = goSdk.generateScope(ws: input, isModule: true, name: name, clients: [])
-    assert("the new module does not build with dagger/go:\n" + generated.file("dagger-module.toml").contents) {
-      generated.file("dagger-module.toml").contents.contains("\"github.com/dagger/go@")
+    assert("the new module does not build with dagger/go:\n" + generated.file("internal/dagger/entrypoint/dang.toml").contents) {
+      generated.file("internal/dagger/entrypoint/dang.toml").contents.contains("\"github.com/dagger/go@")
     }
     assert("dagger/go does not build the module's process from the collection's runtime sources") {
       generated.file("internal/dagger/entrypoint/main.dang").contents.contains("collectionContext.asWorkspace")

@@ -1,3 +1,4 @@
 dang.toml
 !helpers/core-codegen/dang.toml
+!/.dagger/modules/*/internal/dagger/entrypoint/dang.toml
 .dagger/modules/e2e/fixtures/client/out/

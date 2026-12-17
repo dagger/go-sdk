@@ -21,6 +21,9 @@ dang = "2.1"
 
 [imports.Dagger]
 dagger = "v1.0.0-beta.33"
+
+[imports.Dagger.modules.go]
+source = "github.com/dagger/go@<commit>"
 ```
 
 The `dagger` value is the release the module targets: the SDK's own release,
@@ -28,6 +31,11 @@ v1.0.0-beta.33, or the `targetVersion` setting.
 It equals the `DAGGER_CLIENT_VERSION` value in the generated `main.dang`.
 The `dang` value is the Dang language version of the entrypoint source,
 which stays `2.1`.
+The `go` module is dagger/go at the `daggerGo` commit of `versions.toml`,
+which builds the module's process.
+A module that targets a release before v1.0.0-beta.33 lists dagger/go as a
+dependency in `dagger-module.toml` instead, because engines before
+v1.0.0-beta.33 do not read dependencies from `dang.toml`.
 Commit this file with the entrypoint, and do not ignore it in `.gitignore`.
 The engine loads a local module without its ignored files, so an engine that
 reads this file would not see an ignored one.
@@ -51,8 +59,11 @@ unset.
 
 ### What generation changes in an existing file
 
-The SDK manages the `dang` and `imports.Dagger.dagger` values of this file.
+The SDK manages the `dang`, `imports.Dagger.dagger` and
+`imports.Dagger.modules` values of this file.
 Generation replaces `dagger = true` or another version with the target.
+Generation replaces the modules of the `Dagger` import with dagger/go, or
+with none.
 Generation keeps other imports and other settings, such as
 `imports.Dagger.service`.
 Generation parses and rewrites the file, so comments and formatting are lost.
