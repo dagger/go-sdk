@@ -60,10 +60,9 @@ unset.
 ### What generation changes in an existing file
 
 The SDK manages the `dang`, `imports.Dagger.dagger` and
-`imports.Dagger.modules` values of this file.
+`imports.Dagger.modules.go` values of this file.
 Generation replaces `dagger = true` or another version with the target.
-Generation replaces the modules of the `Dagger` import with dagger/go, or
-with none.
+Generation writes or removes `imports.Dagger.modules.go` by the target.
 Generation keeps other imports and other settings, such as
 `imports.Dagger.service`.
 Generation parses and rewrites the file, so comments and formatting are lost.
@@ -76,7 +75,9 @@ Generation stops and names the setting when this file sets one of these:
 - a `dang` version other than `2.1`;
 - a `path` for the `Dagger` import;
 - a nonempty `endpoint` for the `Dagger` import;
-- another import with a Dagger version other than the target.
+- another import with a Dagger version other than the target;
+- a module of any import other than `imports.Dagger.modules.go` with a
+  `github.com/dagger/go` source.
 
 ### dang.toml files above the entrypoint
 

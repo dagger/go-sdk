@@ -403,6 +403,9 @@ type TargetChecks {
       ["[imports.Dagger]\npath = \"../dagger\"\n", path + " sets a path for the Dagger import"],
       ["[imports.Dagger]\ndagger = true\nendpoint = \"http://localhost\"\n", path + " sets an endpoint for the Dagger import"],
       ["[imports.Other]\ndagger = \"v1.0.0-beta.20\"\n", path + " sets imports.Other.dagger = \"v1.0.0-beta.20\""],
+      ["[imports.Dagger]\ndagger = true\n\n[imports.Dagger.modules.lib]\nsource = \"../lib\"\n", path + " declares the module imports.Dagger.modules.lib"],
+      ["[imports.Other.modules.go]\nsource = \"github.com/dagger/go@v0.5.0\"\n", path + " declares the module imports.Other.modules.go"],
+      ["[imports.Dagger]\ndagger = true\n\n[imports.Dagger.modules.go]\nsource = \"github.com/dagger/gopher@v1\"\n", path + " declares the module imports.Dagger.modules.go"],
     ].map { refused =>
       expectRefusal(goSdk, input.withNewFile(path, refused[0] ?? ""), name, refused[1] ?? "")
     }

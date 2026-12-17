@@ -417,7 +417,7 @@ type GoSdk {
     let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error => false }
     if (objects == false) { return false }
     (JSON.decode(entries) :: [{{name: String, source: String}}!]!).any { dependency =>
-      (dependency.name ?? "") == daggerGoName and (dependency.source ?? "").hasPrefix(daggerGoModule)
+      (dependency.name ?? "") == daggerGoName and ((dependency.source ?? "") == daggerGoModule or (dependency.source ?? "").hasPrefix(daggerGoModule + "@"))
     }
   }
 
@@ -1191,6 +1191,15 @@ type GoSdk {
     }
     dangImports(config).each { importName =>
       let entry = config.field(["imports", importName])
+      # Generation rewrites the module list, so only its own entry survives.
+      if (entry.fields.contains("modules")) {
+        entry.field(["modules"]).fields.each { moduleName =>
+          let source = stringField(entry.field(["modules", moduleName]), "source")
+          if (importName != "Dagger" or moduleName != daggerGoName or !(source == daggerGoModule or source.hasPrefix(daggerGoModule + "@"))) {
+            raise path + " declares the module imports." + importName + ".modules." + moduleName + ", which generation would drop: it manages only imports.Dagger.modules." + daggerGoName + "; remove it"
+          }
+        }
+      }
       let dagger = rawField(entry, "dagger")
       if (importName != "Dagger") {
         if (dagger.hasPrefix("\"") and dagger != JSON.encode(target)) {
