@@ -29,11 +29,11 @@ type EntrypointChecks {
 
   """
   The manifest dangEntrypoint writes for a module that reads nothing outside
-  its directory: the name, an empty include, and the entrypoint.
+  its directory: the name and the entrypoint.
   """
   let entrypointManifest(name: String!): String! {
     "name = " + JSON.encode(name) +
-      "\ninclude = []\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./internal/dagger/entrypoint\"\n"
+      "\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./internal/dagger/entrypoint\"\n"
   }
 
   """

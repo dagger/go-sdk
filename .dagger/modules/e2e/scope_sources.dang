@@ -63,6 +63,19 @@ type ScopeSourcesChecks {
     expectSame(edited, scope, true, "custom-runner", [depPath], false)
   }
 
+  """
+  A module whose entrypoint the user wrote at the SDK's usual path, with a
+  sources function that the SDK did not generate. The files that sources
+  returns are not listed.
+  """
+  handWrittenSourcesCheck(ws: Workspace!): Void @check {
+    let scope = fixtures + "/go-scope/hand-written-sources"
+    let edited = ws
+      .withNewFile("/" + scope + "/dagger-module.toml", "name = \"hand-written-sources\"\n\n[entrypoint]\nkind = \"dang\"\nsource = \"./internal/dagger/entrypoint\"\n")
+      .withNewFile("/" + scope + "/internal/dagger/entrypoint/main.dang", "pub sources(workspace: Workspace!): Directory! {\n  workspace.directory(\".\", include: [\"*.go\"])\n}\n")
+    expectSame(edited, scope, true, "hand-written-sources", [depPath], false)
+  }
+
   let expectSame(
     ws: Workspace!,
     scope: String!,

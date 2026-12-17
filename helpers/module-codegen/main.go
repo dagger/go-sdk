@@ -45,7 +45,6 @@ func run() error {
 	flag.BoolVar(&cfg.GoCacheVolumes, "go-cache-volumes", false, "mount Go cache volumes around the go build of the module's process, for a target older than dagger/go's floor")
 	flag.StringVar(&cfg.SourceSubpath, "source-subpath", ".", "the module root's path from the module directory, which holds its manifest")
 	flag.StringVar(&cfg.RemovedPath, "removed-list", "", "file that receives the paths of removed generated files")
-	flag.StringVar(&cfg.IncludePath, "include-list", "", "file that receives the module manifest's include list, one pattern per line")
 	flag.BoolVar(&cfg.UnifiedClient, "unified", false, "reuse core bindings and shared sessions")
 	flag.BoolVar(&cfg.GlobalClient, "global-client", false, "generate the compatibility unqualified dag API")
 	flag.Parse()
