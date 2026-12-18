@@ -153,9 +153,9 @@ func TestEntrypointCodeSubdirectory(t *testing.T) {
 }
 
 // Without dagger/go, the entrypoint builds the module's process with go build
-// in one exec, which the engine caches by its inputs. Only a target whose
-// engines can't run dagger/go's per-package build mounts Go cache volumes
-// around it.
+// in one exec, which the engine caches by its inputs, and mounts Go cache
+// volumes around it when asked to: go-sdk.dang asks for every module whose
+// process is built without dagger/go.
 func TestEntrypointGoBuildCacheVolumes(t *testing.T) {
 	source, err := (&v2Module{}).renderEntrypointSource("hello", ".", "golang:1.26-alpine", "main")
 	require.NoError(t, err)
