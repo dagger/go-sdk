@@ -11,7 +11,7 @@ type EntrypointChecks {
   let dangConfigPath: String! = "internal/dagger/entrypoint/dang.toml"
 
   """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
-  let sdkTarget: String! = "v1.0.0-beta.32"
+  let sdkTarget: String! = "v1.0.0-beta.33"
 
   let exists(ws: Workspace!, path: String!): Boolean! {
     ws.directory(".", include: [path]).exists(path)
@@ -37,13 +37,14 @@ type EntrypointChecks {
   }
 
   """
-  The manifest of a new entrypoint module, which builds with dagger/go: the
-  entrypoint manifest, with the dagger/go of versions.toml as the
-  entrypoint's dependency.
+  Whether generated is an entrypoint module that builds with dagger/go: the
+  entrypoint manifest, and the dagger/go of versions.toml as a module of the
+  entrypoint's dang.toml.
   """
-  let daggerGoManifest(ws: Workspace!, name: String!): String! {
+  let buildsWithDaggerGo(ws: Workspace!, generated: Workspace!, name: String!): Boolean! {
     let versions = Dagger.json.withContents(JSON.encode(TOML.decode(ws.file("/versions.toml").contents)) :: Dagger.JSON!)
-    entrypointManifest(name) + "\n[[dependencies]]\nname = \"go\"\nsource = " + JSON.encode(versions.field(["daggerGo"]).asString) + "\n"
+    generated.file("dagger-module.toml").contents == entrypointManifest(name) and
+      dangConfig(generated).field(["imports", "Dagger", "modules", "go", "source"]).asString == versions.field(["daggerGo"]).asString
   }
 
   """
@@ -88,7 +89,7 @@ type EntrypointChecks {
     )
 
     assert("the manifest is not the entrypoint manifest") {
-      generated.file("dagger-module.toml").contents == daggerGoManifest(ws, "entrypoint-init")
+      buildsWithDaggerGo(ws, generated, "entrypoint-init")
     }
     assert("dagger.json was created") {
       exists(generated, "dagger.json") == false
@@ -229,7 +230,7 @@ type EntrypointChecks {
     )
 
     assert("the manifest is not the entrypoint manifest with dagger/go") {
-      generated.file("dagger-module.toml").contents == daggerGoManifest(ws, "generate-app")
+      buildsWithDaggerGo(ws, generated, "generate-app")
     }
     assert("dagger.json was not removed") {
       exists(generated, "dagger.json") == false
@@ -416,7 +417,7 @@ type EntrypointChecks {
       .withMountedCache("/root/.cache/go-build", cacheVolume("go-build"))
       .withDirectory("/probe", ws.directory("/" + fixtureRoot + "/probe"))
       .withDirectory("/workspace", ws.directory("/", include: include.map { dir => dir + "/**" }))
-      .withNewFile("/probe/go.mod", "module example.com/probe\n\ngo 1.27\n\nrequire dagger.io/dagger v1.0.0-beta.32\n")
+      .withNewFile("/probe/go.mod", "module example.com/probe\n\ngo 1.27\n\nrequire dagger.io/dagger v1.0.0-beta.33\n")
       .withWorkdir("/probe")
       .withExec(["go", "mod", "tidy"])
       .withEnvVariable("MODULE_PATH", path)
@@ -454,6 +455,10 @@ type EntrypointChecks {
     )
     assert("the floor module's library is not pinned:\n" + older.file("go.mod").contents) {
       older.file("go.mod").contents.contains("dagger.io/dagger v1.0.0-beta.26\n")
+    }
+    assert("the floor module does not list dagger/go in its manifest only:\n" + older.file("dagger-module.toml").contents) {
+      older.file("dagger-module.toml").contents.contains("[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@") and
+        dangConfig(older).field(["imports", "Dagger"]).fields.contains("modules") == false
     }
     ["Host", "Engine", "CurrentWorkspace"].each { call =>
       let calling = input.withNewFile("main_client.go", "package generate_app\n\nvar _ = dag." + call + "()\n")
@@ -574,7 +579,7 @@ type EntrypointChecks {
     }
     let migrated = goSdk(dangEntrypoint: true, globalClient: true).generateScope(ws: input, isModule: true, name: "generate-app", clients: [])
     assert("explicit migration did not select the entrypoint with unified bindings") {
-      migrated.file("dagger-module.toml").contents == daggerGoManifest(ws, "generate-app") and
+      buildsWithDaggerGo(ws, migrated, "generate-app") and
         migrated.file("internal/dagger/dagger.gen.go").contents.contains("dagger.io/dagger/core")
     }
     assert("the default migration changed the module source") {
@@ -587,7 +592,7 @@ type EntrypointChecks {
       ws: input, isModule: true, name: "generate-app", clients: [],
     )
     assert("unifiedClients = false did not migrate the runtime module to embedded entrypoint bindings") {
-      embedded.file("dagger-module.toml").contents == daggerGoManifest(ws, "generate-app") and
+      buildsWithDaggerGo(ws, embedded, "generate-app") and
         embedded.file("internal/dagger/entrypoint/main.dang").contents.contains("  pub sources(workspace: Workspace!): Directory! {\n") and
         embedded.file("internal/dagger/dagger.gen.go").contents.contains("GraphQLClient() graphql.Client") and
         configures(embedded, sdkTarget)
@@ -656,7 +661,7 @@ type EntrypointChecks {
         .withNewFile(dangConfigPath, "[imports.Extra]\npath = \"../extra\"\n")
       let replaced = goSdk(globalClient: true).generateScope(ws: remote, isModule: true, name: "generate-app", clients: [])
       assert("automatic generation kept a remote entrypoint:\n" + replaced.file("dagger-module.toml").contents) {
-        replaced.file("dagger-module.toml").contents == daggerGoManifest(ws, "generate-app") and
+        buildsWithDaggerGo(ws, replaced, "generate-app") and
           replaced.file("internal/dagger/entrypoint/main.dang").contents.contains("type Entrypoint implements ModuleEntrypoint")
       }
       assert("the replaced entrypoint's dang.toml does not declare the target or keep its settings:\n" + replaced.file(dangConfigPath).contents) {
@@ -847,7 +852,7 @@ type EntrypointChecks {
     }
     let moved = goSdk(dangEntrypoint: true).generateScope(ws: plain, isModule: true, name: name, clients: [])
     assert("an existing module on go build did not move to dagger/go:\n" + moved.file("dagger-module.toml").contents) {
-      moved.file("dagger-module.toml").contents == daggerGoManifest(ws, name) and
+      buildsWithDaggerGo(ws, moved, name) and
         moved.file("internal/dagger/entrypoint/main.dang").contents.contains("go build") == false
     }
     null
@@ -988,7 +993,7 @@ type EntrypointChecks {
       isModule: true, name: "generate-app", clients: [],
     )
     assert("creating a module-local go.mod did not allow remote entrypoint migration") {
-      independent.file("dagger-module.toml").contents == daggerGoManifest(ws, "generate-app") and
+      buildsWithDaggerGo(ws, independent, "generate-app") and
         independent.file("internal/dagger/entrypoint/main.dang").contents.contains("type Entrypoint implements ModuleEntrypoint")
     }
     [withClient, dropped, droppedLegacy, parentGoMod].map { refusal =>

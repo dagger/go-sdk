@@ -5,7 +5,7 @@ type GoSdk {
   """
   The Dagger release the module's generated code targets, such as
   v1.0.0-beta.26; the v prefix and build metadata are optional. Empty means
-  the release this Go SDK is built for, v1.0.0-beta.32. A module with a
+  the release this Go SDK is built for, v1.0.0-beta.33. A module with a
   Dang entrypoint and unified clients pins dagger.io/dagger to exactly the
   targeted release. An engine update leaves that core library and the
   module's own bindings unchanged. Dependency clients read the running
@@ -19,7 +19,7 @@ type GoSdk {
   development exception that generation reports. The setting pins a
   release from v1.0.0-beta.26, the first whose Go library spells its
   identifiers as the engine names them, up to the release after the SDK's,
-  the release in flight (v1.0.0-beta.33 today); outside that range,
+  the release in flight (v1.0.0-beta.34 today); outside that range,
   generation refuses it. A Dang entrypoint with embedded bindings targets
   the same release: its bindings come from that release's schema, and its
   entrypoint declares it. The Go runtime refuses this setting: a new
@@ -417,7 +417,7 @@ type GoSdk {
     let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error => false }
     if (objects == false) { return false }
     (JSON.decode(entries) :: [{{name: String, source: String}}!]!).any { dependency =>
-      (dependency.name ?? "") == daggerGoName and (dependency.source ?? "").hasPrefix(daggerGoModule)
+      (dependency.name ?? "") == daggerGoName and ((dependency.source ?? "") == daggerGoModule or (dependency.source ?? "").hasPrefix(daggerGoModule + "@"))
     }
   }
 
@@ -1130,11 +1130,15 @@ type GoSdk {
     # are removed here, relative to the module's Go code.
     let removed = codegen.file("/removed.txt").contents.split("\n").filter { p => p != "" }
     let pruned = removed.reduce(merged) { current, p => current.withoutFile(p) }.withWorkdir(scopePath)
+    # The engines of older targets read the entrypoint's dependencies only
+    # from the manifest.
+    let inDangConfig = !releasePrecedes(target, versions.dangDependenciesFloor)
+    let configDeps = if (inDangConfig) { deps } else { [] :: [ModuleSource!]! }
     let manifested = sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
-      .generate(withDangConfig(pruned, target, entrypointSource), lock: false, legacyJson: false)
-    if (deps.length == 0) { return manifested }
+      .generate(withDangConfig(pruned, target, entrypointSource, configDeps), lock: false, legacyJson: false)
+    if (deps.length == 0 or inDangConfig) { return manifested }
     # The entrypoint's dependencies, which manifest version 2 lists without a
     # runtime; sdk-helpers writes dependencies only with one.
     let tables = deps.map { dep =>
@@ -1143,11 +1147,12 @@ type GoSdk {
     mergeGenerated(manifested, directory.withNewFile("dagger-module.toml", manifested.file("dagger-module.toml").contents + tables))
   }
 
-  let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!): Workspace! {
+  let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!, deps: [ModuleSource!]!): Workspace! {
     let scope = ws.withWorkdir(normalizePath(normalizePath(ws.cwd) + "/" + entrypointSource))
     let configured = sdkHelpers.loadDangConfig(scope)
       .withVersion(dangLanguage)
       .withDaggerImport(name: "Dagger", version: target)
+      .withDaggerModules(ws: scope, name: "Dagger", modules: deps)
       .generate(scope)
     if (exists(scope, "dang.toml") and configured.file("dang.toml").contents == scope.file("dang.toml").contents) {
       return ws
@@ -1186,6 +1191,15 @@ type GoSdk {
     }
     dangImports(config).each { importName =>
       let entry = config.field(["imports", importName])
+      # Generation rewrites the module list, so only its own entry survives.
+      if (entry.fields.contains("modules")) {
+        entry.field(["modules"]).fields.each { moduleName =>
+          let source = stringField(entry.field(["modules", moduleName]), "source")
+          if (importName != "Dagger" or moduleName != daggerGoName or !(source == daggerGoModule or source.hasPrefix(daggerGoModule + "@"))) {
+            raise path + " declares the module imports." + importName + ".modules." + moduleName + ", which generation would drop: it manages only imports.Dagger.modules." + daggerGoName + "; remove it"
+          }
+        }
+      }
       let dagger = rawField(entry, "dagger")
       if (importName != "Dagger") {
         if (dagger.hasPrefix("\"") and dagger != JSON.encode(target)) {
@@ -1259,7 +1273,7 @@ type GoSdk {
     let seed = if (exists(ws, config)) {
       directory.withFile(path + "/dang.toml", ws.file(config))
     } else { directory.withDirectory(path, directory) }
-    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), target, entrypointSource)
+    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), target, entrypointSource, [] :: [ModuleSource!]!)
     sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
@@ -1666,6 +1680,11 @@ type Versions {
   dependencies, which daggerGo writes.
   """
   pub daggerGoFloor: String!
+  """
+  The first Dagger release that reads an entrypoint's dependencies from its
+  dang.toml, where daggerGo is written from that release on.
+  """
+  pub dangDependenciesFloor: String!
   """
   The image generated entrypoints run a module's calls in, by digest.
   """

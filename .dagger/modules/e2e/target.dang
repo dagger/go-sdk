@@ -11,10 +11,10 @@ type TargetChecks {
   let floor: String! = "v1.0.0-beta.26"
 
   """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
-  let sdkTarget: String! = "v1.0.0-beta.32"
+  let sdkTarget: String! = "v1.0.0-beta.33"
 
   """The newest release a scope can pin: the release after sdkTarget."""
-  let newestTarget: String! = "v1.0.0-beta.33"
+  let newestTarget: String! = "v1.0.0-beta.34"
 
   let pins(ws: Workspace!, release: String!): Boolean! {
     ws.file("go.mod").contents.contains("dagger.io/dagger " + release + "\n")
@@ -141,8 +141,8 @@ type TargetChecks {
       "// +get\nfunc (items *Items) Lookup(key string) *Item { return &Item{Name: key} }\n\n" +
       "type Item struct{ Name string }\n")
     let generated = goSdk.generateScope(ws: input, isModule: true, name: name, clients: [])
-    assert("the new module does not build with dagger/go:\n" + generated.file("dagger-module.toml").contents) {
-      generated.file("dagger-module.toml").contents.contains("\"github.com/dagger/go@")
+    assert("the new module does not build with dagger/go:\n" + generated.file("internal/dagger/entrypoint/dang.toml").contents) {
+      generated.file("internal/dagger/entrypoint/dang.toml").contents.contains("\"github.com/dagger/go@")
     }
     assert("dagger/go does not build the module's process from the collection's runtime sources") {
       generated.file("internal/dagger/entrypoint/main.dang").contents.contains("collectionContext.asWorkspace")
@@ -196,6 +196,16 @@ type TargetChecks {
     let unpinned = goSdk.generateScope(ws: kept, isModule: true, name: name, clients: [])
     assert("removing the setting did not return to the SDK's release:\n" + unpinned.file("go.mod").contents) {
       pins(unpinned, sdkTarget) and declares(unpinned, sdkTarget)
+    }
+    assert("the SDK's release does not list dagger/go in dang.toml only:\n" + unpinned.file(dangConfigPath).contents) {
+      unpinned.file("dagger-module.toml").contents.contains("[[dependencies]]") == false and
+        dangConfig(unpinned, dangConfigPath).field(["imports", "Dagger", "modules", "go", "source"]).asString.hasPrefix("github.com/dagger/go@")
+    }
+    let repinned = goSdk(targetVersion: floor).generateScope(ws: unpinned, isModule: true, name: name, clients: [])
+    let manifest = repinned.file("dagger-module.toml").contents
+    assert("the floor does not list dagger/go in the manifest only:\n" + manifest) {
+      repinned.file(dangConfigPath).contents.contains("modules") == false and
+        manifest.split("[[dependencies]]").length == 2 and manifest.contains("[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@")
     }
     null
   }
@@ -403,6 +413,9 @@ type TargetChecks {
       ["[imports.Dagger]\npath = \"../dagger\"\n", path + " sets a path for the Dagger import"],
       ["[imports.Dagger]\ndagger = true\nendpoint = \"http://localhost\"\n", path + " sets an endpoint for the Dagger import"],
       ["[imports.Other]\ndagger = \"v1.0.0-beta.20\"\n", path + " sets imports.Other.dagger = \"v1.0.0-beta.20\""],
+      ["[imports.Dagger]\ndagger = true\n\n[imports.Dagger.modules.lib]\nsource = \"../lib\"\n", path + " declares the module imports.Dagger.modules.lib"],
+      ["[imports.Other.modules.go]\nsource = \"github.com/dagger/go@v0.5.0\"\n", path + " declares the module imports.Other.modules.go"],
+      ["[imports.Dagger]\ndagger = true\n\n[imports.Dagger.modules.go]\nsource = \"github.com/dagger/gopher@v1\"\n", path + " declares the module imports.Dagger.modules.go"],
     ].map { refused =>
       expectRefusal(goSdk, input.withNewFile(path, refused[0] ?? ""), name, refused[1] ?? "")
     }
@@ -487,7 +500,7 @@ type TargetChecks {
     expectRefusal(goSdk(targetVersion: "v1.0.0-beta.25"), input, name,
       subject + "v1.0.0-beta.25, which this release of the Go SDK cannot generate for: it is below " + floor + ", the first release whose Go library spells its identifiers as the engine names them, which the generated code follows. " + fix)
     let above = ", which this release of the Go SDK cannot generate for: it targets " + newestTarget + " at most. " + fix + ", or install the SDK release built for "
-    expectRefusal(goSdk(targetVersion: "v1.0.0-beta.34"), input, name, subject + "v1.0.0-beta.34" + above + "v1.0.0-beta.34")
+    expectRefusal(goSdk(targetVersion: "v1.0.0-beta.35"), input, name, subject + "v1.0.0-beta.35" + above + "v1.0.0-beta.35")
     expectRefusal(goSdk(targetVersion: "99.0.0"), input, name, subject + "v99.0.0" + above + "v99.0.0")
     let malformed = ", which is not a Dagger release such as " + sdkTarget + ". " + fix
     expectRefusal(goSdk(targetVersion: "latest"), input, name, subject + "\"latest\"" + malformed)

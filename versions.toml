@@ -1,4 +1,4 @@
-defaultTarget = "v1.0.0-beta.32"
+defaultTarget = "v1.0.0-beta.33"
 sourcesFloor = "v1.0.0-beta.26"
 # The dagger/go that generated entrypoint modules build with (daggerGo): its
 # release v0.6.1.
@@ -6,6 +6,9 @@ daggerGo = "github.com/dagger/go@f69d10fa111c67caf715581f36918ccf72bb0dc0"
 # The first Dagger release whose manifests list an entrypoint's dependencies.
 # v1.0.0-beta.25 does not.
 daggerGoFloor = "v1.0.0-beta.26"
+# The first Dagger release that reads an entrypoint's dependencies from its
+# dang.toml, where generated modules list daggerGo from that release on.
+dangDependenciesFloor = "v1.0.0-beta.33"
 # The images generated entrypoints name, by digest, so that generated code
 # changes only when this file does: the image a module's calls run in, and
 # the Go image a go build entrypoint builds in for defaultGoVersion.
