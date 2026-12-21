@@ -61,7 +61,7 @@ type EntrypointChecks {
         isModule: true,
         name: "generate-app",
         clients: [],
-      ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+      ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
       assert("unifiedClients was silently ignored by legacy runtime generation: " + firstLine(refused)) {
         refused.contains("unifiedClients = true requires dangEntrypoint = true") and
           refused.contains("set unifiedClients = false in the scope's settings in dagger.toml to keep the Go runtime")
@@ -362,13 +362,13 @@ type EntrypointChecks {
       .withWorkdir(appPath)
     let refused = goSdk(dangEntrypoint: true, globalClient: false).generateScope(
       ws: input, isModule: true, name: "generate-app", clients: [],
-    ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("unmigrated author code unexpectedly compiled without dag: " + refused) {
       refused.contains("undefined: dag")
     }
     let defaulted = goSdk(dangEntrypoint: true).generateScope(
       ws: input, isModule: true, name: "generate-app", clients: [],
-    ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("the default migration did not name globalClient: " + defaulted) {
       defaulted.contains("undefined: dag") and defaulted.contains("set globalClient = true in the scope's settings in dagger.toml")
     }
@@ -399,7 +399,7 @@ type EntrypointChecks {
     }
     let legacyRefused = goSdk(dangEntrypoint: false, unifiedClients: false, globalClient: false).generateScope(
       ws: input, isModule: true, name: "generate-app", clients: [],
-    ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("legacy runtime silently ignored explicit false: " + legacyRefused) {
       legacyRefused.contains("globalClient = false requires dangEntrypoint = true")
     }
@@ -462,7 +462,7 @@ type EntrypointChecks {
     }
     ["Host", "Engine", "CurrentWorkspace"].each { call =>
       let calling = input.withNewFile("main_client.go", "package generate_app\n\nvar _ = dag." + call + "()\n")
-      let refused = unifiedGlobalApp(calling).file("dagger.gen.go").contents rescue { err: Error => err.message }
+      let refused = unifiedGlobalApp(calling).file("dagger.gen.go").contents rescue { err: Error! => err.message }
       assert("module code that calls dag." + call + " compiled: " + refused) {
         refused.contains("dag." + call + " undefined")
       }
@@ -621,7 +621,7 @@ type EntrypointChecks {
         .withNewFile(dangConfigPath, "# User-authored settings.\ndang = \"2.0\"\n\n[imports.Dagger]\ndagger = \"v1.0.0-beta.18\"\n")
       [goSdk(dangEntrypoint: true, globalClient: true)].each { sdk =>
         let refused = sdk.generateScope(ws: custom, isModule: true, name: "generate-app", clients: [])
-          .file("dagger-module.toml").contents rescue { err: Error => err.message }
+          .file("dagger-module.toml").contents rescue { err: Error! => err.message }
         assert("generation replaced a custom runner: " + firstLine(refused)) {
           refused.contains("module \"generate-app\" uses a runtime or a local entrypoint that the Go SDK did not generate") and
             refused.contains("set dangEntrypoint = false")
@@ -702,7 +702,7 @@ type EntrypointChecks {
       .withNewFile("main.go", "package main\n\ntype EntrypointNested struct{}\n")
     let refused = goSdk(dangEntrypoint: true, template: "empty").generateScope(
       ws: existing, isModule: true, name: "entrypoint-nested", clients: [],
-    ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("parent go.mod was accepted: " + firstLine(refused)) {
       refused.contains("a go.mod in the module directory")
     }
@@ -911,7 +911,7 @@ type EntrypointChecks {
       name: "generate-app",
       clients: [ws.moduleSource("/" + clientTargetPath)],
     ).file("dagger.gen.go").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("a client was accepted: " + firstLine(withClient)) {
       withClient.contains("set unifiedClients = true in the scope's settings in dagger.toml")
@@ -924,7 +924,7 @@ type EntrypointChecks {
       name: "entrypoint-legacy",
       clients: [],
     ).file("dagger.gen.go").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("the legacy template was accepted on default settings: " + firstLine(legacy)) {
       legacy.contains("legacy template") and legacy.contains("set dangEntrypoint = false and unifiedClients = false")
@@ -958,7 +958,7 @@ type EntrypointChecks {
       name: "generate-app",
       clients: [],
     ).file("dagger.gen.go").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("dropped manifest settings were accepted: " + firstLine(dropped)) {
       dropped.contains("dagger-module.toml has settings a Dang entrypoint cannot carry (disableDefaultFunctionCaching, source, clients, runtime); remove them before generating")
@@ -971,7 +971,7 @@ type EntrypointChecks {
       name: "generate-app",
       clients: [],
     ).file("dagger.gen.go").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("dropped dagger.json settings were accepted: " + firstLine(droppedLegacy)) {
       droppedLegacy.contains("dagger.json depends on dep, which the scope's clients do not list")
@@ -984,7 +984,7 @@ type EntrypointChecks {
       .withWorkdir(nestedPath)
     let parentGoMod = goSdk(dangEntrypoint: false).generateScope(
       ws: nested, isModule: true, name: "generate-app", clients: [],
-    ).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    ).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("parent go.mod refusal lacks a usable remedy: " + firstLine(parentGoMod)) {
       parentGoMod.contains("create a go.mod there before generating")
     }
@@ -1018,7 +1018,7 @@ type EntrypointChecks {
         name: "generate-app",
         clients: [],
       ).file("dagger.gen.go").contents rescue {
-        err: Error => err.message
+        err: Error! => err.message
       }
       assert("a Dang entrypoint module was moved to the Go runtime: " + firstLine(switched) + "\n" + manifest) {
         switched.contains("set dangEntrypoint = true")

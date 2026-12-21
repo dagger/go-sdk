@@ -121,7 +121,7 @@ type UnifiedChecks {
   staleTargetCheck(ws: Workspace!): Void @check {
     let ready = generated(ws)
     let changed = ready.withNewFile("dep/main.go", ready.file("dep/main.go").contents.replace("Greet(", "Renamed("))
-    let refused = probe(changed, "unused") rescue { err: Error => err.message }
+    let refused = probe(changed, "unused") rescue { err: Error! => err.message }
     assert("a stale target did not report regeneration: " + refused) {
       refused.contains("generated client") and refused.contains("regenerate")
     }

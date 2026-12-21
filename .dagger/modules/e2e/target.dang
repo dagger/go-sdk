@@ -283,7 +283,7 @@ type TargetChecks {
     # checks it after its own tidy.
     let scope = goSdk(targetVersion: floor, dangEntrypoint: false, unifiedClients: false).generateScope(
       ws: input, isModule: false, name: name, clients: [ws.moduleSource("/" + dependencyPath)],
-    ).file("go.mod").contents rescue { err: Error => err.message }
+    ).file("go.mod").contents rescue { err: Error! => err.message }
     assert("a scope without a module did not refuse the raised library:\n" + scope) {
       scope.contains("scope " + JSON.encode(scopePath) + mismatch)
     }
@@ -513,7 +513,7 @@ type TargetChecks {
 
   let expectRefusal(sdk: GoSDK!, input: Workspace!, name: String!, want: String!): Void {
     let got = sdk.generateScope(ws: input, isModule: true, name: name, clients: []).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("generation did not refuse with " + want + ":\n" + got) { got.contains(want) }
     null
