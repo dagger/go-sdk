@@ -1,4 +1,1 @@
 name = "core-codegen"
-
-[entrypoint]
-kind = "native"
