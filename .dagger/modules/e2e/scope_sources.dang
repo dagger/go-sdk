@@ -7,7 +7,7 @@ type ScopeSourcesChecks {
   let appPath: String! = fixtures + "/include/app"
   let depPath: String! = fixtures + "/client/dep"
   """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
-  let sdkTarget: String! = "v1.0.0-beta.34"
+  let sdkTarget: String! = "v1.0.0"
 
   """A module with a Dang entrypoint whose build reads a local replace."""
   replaceCheck(ws: Workspace!): Void @check {
