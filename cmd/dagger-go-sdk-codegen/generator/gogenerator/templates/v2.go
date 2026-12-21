@@ -43,13 +43,13 @@ type EntrypointSources struct {
 	Include []string
 }
 
-// sourcesFloor is the oldest Dagger release the generated code targets: the
-// first whose Go library spells its identifiers as the engine names them,
-// which the generated code follows, and whose engine names a module's
-// declarations (ModuleSource.naming). It also calls the entrypoint's sources
+// sourcesFloor is the oldest Dagger release the generated code targets. Its
+// Go library spells its identifiers as the engine names them, which the
+// generated code follows, and its engine names a module's declarations
+// (ModuleSource.naming). It also calls the entrypoint's sources
 // function and passes no workspace to types and call, as every release since
 // v1.0.0-beta.18 does.
-const sourcesFloor = "v1.0.0-beta.26"
+const sourcesFloor = "v1.0.0"
 
 // platformFloor is the first Dagger release with Directory.withPlatform and
 // a prebuild for another platform (Module._prebuild's platform): an

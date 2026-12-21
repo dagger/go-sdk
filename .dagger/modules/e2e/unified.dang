@@ -187,7 +187,7 @@ type UnifiedChecks {
       .withNewFile(path + "/go.mod", "module example.com/error-values\n\ngo 1.27\n")
       .withNewFile(path + "/dagger-module.toml", "name = \"error-values\"\n")
       .withWorkdir(path)
-    let ready = goSdk(dangEntrypoint: true, unifiedClients: true, targetVersion: "v1.0.0-beta.28").generateScope(
+    let ready = goSdk(dangEntrypoint: true, unifiedClients: true, targetVersion: "v1.0.0").generateScope(
       ws: input, isModule: true, name: "error-values", clients: [],
     )
     let called = container.from("golang:1.27-alpine").withoutEntrypoint

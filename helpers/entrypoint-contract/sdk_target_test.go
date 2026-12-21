@@ -86,7 +86,6 @@ func TestSdkTargetRelease(t *testing.T) {
 		{"1.0.0+abc", "v1.0.0"},
 		// The release in flight can be pinned before the default moves to it.
 		{"v1.0.1", "v1.0.1"},
-		{"v1.0.0-beta.26", "v1.0.0-beta.26"},
 	} {
 		require.NoError(t, resolveSdkTarget(t, c.setting, c.want), "%+v", c)
 	}
@@ -131,9 +130,9 @@ func TestSdkTargetReleaseAsserts(t *testing.T) {
 }
 
 func TestSdkTargetReleaseRefusals(t *testing.T) {
-	const fix = "Set targetVersion between v1.0.0-beta.26 and v1.0.1 in the scope's settings in dagger.toml, or remove it"
+	const fix = "Set targetVersion between v1.0.0 and v1.0.1 in the scope's settings in dagger.toml, or remove it"
 	below := func(v string) string {
-		return `module "probe" pins targetVersion ` + v + `, which this release of the Go SDK cannot generate for: it is below v1.0.0-beta.26, the first release whose Go library spells its identifiers as the engine names them, which the generated code follows. ` + fix
+		return `module "probe" pins targetVersion ` + v + `, which this release of the Go SDK cannot generate for: it is below v1.0.0, the oldest release it targets. ` + fix
 	}
 	above := func(v string) string {
 		return `module "probe" pins targetVersion ` + v + ", which this release of the Go SDK cannot generate for: it targets v1.0.1 at most. " + fix + ", or install the SDK release built for " + v

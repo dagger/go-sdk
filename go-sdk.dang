@@ -4,7 +4,7 @@ Manage Dagger modules and module clients that use the Go SDK.
 type GoSdk {
   """
   The Dagger release the module's generated code targets, such as
-  v1.0.0-beta.26; the v prefix and build metadata are optional. Empty means
+  v1.0.0; the v prefix and build metadata are optional. Empty means
   the release this Go SDK is built for, v1.0.0. A module with a
   Dang entrypoint and unified clients pins dagger.io/dagger to exactly the
   targeted release. An engine update leaves that core library and the
@@ -17,8 +17,7 @@ type GoSdk {
   A go.mod requirement that needs a later release is refused until the
   target is raised; a replace directive for dagger.io/dagger is a
   development exception that generation reports. The setting pins a
-  release from v1.0.0-beta.26, the first whose Go library spells its
-  identifiers as the engine names them, up to the release after the SDK's,
+  release from v1.0.0 up to the release after the SDK's,
   the release in flight (v1.0.1 today); outside that range,
   generation refuses it. A Dang entrypoint with embedded bindings targets
   the same release: its bindings come from that release's schema, and its
@@ -79,7 +78,7 @@ type GoSdk {
   Generate a Dang entrypoint and a static dispatch command, so the engine
   loads the module's types without running it. Supports package main and
   importable packages with a go.mod in the module directory. The entrypoint
-  needs Dagger v1.0.0-beta.26 or later; engines before v1.0.0-beta.18 refuse
+  needs Dagger v1.0.0 or later; engines before v1.0.0-beta.18 refuse
   it at load with
   `field "types": missing argument "workspace" required by interface`.
   Unset enables entrypoints for new modules and keeps existing runtimes and
@@ -414,7 +413,7 @@ type GoSdk {
     let manifest = optionalManifest :: Dagger.JSONValue!
     if (manifest.fields.contains("dependencies") == false) { return false }
     let entries = manifest.field(["dependencies"]).contents :: String!
-    let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error => false }
+    let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error! => false }
     if (objects == false) { return false }
     (JSON.decode(entries) :: [{{name: String, source: String}}!]!).any { dependency =>
       (dependency.name ?? "") == daggerGoName and ((dependency.source ?? "") == daggerGoModule or (dependency.source ?? "").hasPrefix(daggerGoModule + "@"))
@@ -584,7 +583,7 @@ type GoSdk {
     }
     let target = release(targetVersion)
     if (releasePrecedes(target, versions.sourcesFloor)) {
-      raise subject + " pins targetVersion " + target + ", which this release of the Go SDK cannot generate for: it is below " + versions.sourcesFloor + ", the first release whose Go library spells its identifiers as the engine names them, which the generated code follows. " + fix
+      raise subject + " pins targetVersion " + target + ", which this release of the Go SDK cannot generate for: it is below " + versions.sourcesFloor + ", the oldest release it targets. " + fix
     }
     if (releasePrecedes(newest, target)) {
       raise subject + " pins targetVersion " + target + ", which this release of the Go SDK cannot generate for: it targets " + newest + " at most. " + fix + ", or install the SDK release built for " + target
@@ -924,14 +923,14 @@ type GoSdk {
     let missing = fileName + " has a dependency without name or source; give it a name or source, or remove it"
     # dagger.json also accepts a dependency as a bare source string. The form
     # is told apart before decoding, so a refusal is not rescued.
-    let strings = ((JSON.decode(entries) :: [String!]!).length >= 0) rescue { err: Error => false }
+    let strings = ((JSON.decode(entries) :: [String!]!).length >= 0) rescue { err: Error! => false }
     if (strings) {
       return (JSON.decode(entries) :: [String!]!).map { source =>
         if (source == "") { raise missing }
         if (clientSources.contains(source)) { "" } else { source }
       }.filter { label => label != "" }
     }
-    let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error => false }
+    let objects = ((JSON.decode(entries) :: [{{name: String, source: String}}!]!).length >= 0) rescue { err: Error! => false }
     if (objects == false) {
       raise fileName + " mixes dependency strings and objects; write each dependency as an object with a name or source"
     }
@@ -997,7 +996,7 @@ type GoSdk {
   """The source of a runtime table or sdk field, which dagger.json may give as a string."""
   let runtimeSource(value: Dagger.JSONValue!): String! {
     value.asString rescue {
-      err: Error => stringField(value, "source")
+      err: Error! => stringField(value, "source")
     }
   }
 
@@ -1229,7 +1228,7 @@ type GoSdk {
 
   let decodedDangConfig(ws: Workspace!, path: String!): Dagger.JSONValue! {
     Dagger.json.withContents(JSON.encode(TOML.decode(ws.file(path).contents)) :: Dagger.JSON!) rescue {
-      err: Error => raise "load " + path + ": " + err.message
+      err: Error! => raise "load " + path + ": " + err.message
     }
   }
 
@@ -1494,7 +1493,7 @@ type GoSdk {
   """
   let gitMetaJSON(target: ModuleSource!, ws: Workspace!): String! {
     if (target.kind != GIT_SOURCE) { return "" }
-    let commit = ws.git.head.commit rescue { err: Error => "" }
+    let commit = ws.git.head.commit rescue { err: Error! => "" }
     ",\"workspace\":{\"address\":" + JSON.encode(ws.address) + ",\"commit\":" + JSON.encode(commit) + "}" +
       ",\"git\":{\"cloneRef\":" + JSON.encode(target.cloneRef) + ",\"htmlRepoURL\":" + JSON.encode(target.htmlRepoUrl) + "}"
   }
@@ -1657,9 +1656,7 @@ type GoSdk {
 
 type Versions {
   """
-  The oldest release the generated code targets: the first whose Go library
-  spells its identifiers as the engine names them, which the generated code
-  follows. It is sourcesFloor in
+  The oldest release the generated code targets. It is sourcesFloor in
   cmd/dagger-go-sdk-codegen/generator/gogenerator/templates/v2.go; a test
   there keeps this literal equal to it.
   """
