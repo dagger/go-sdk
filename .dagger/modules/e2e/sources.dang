@@ -102,7 +102,7 @@ type SourcesChecks {
   }
 
   let expectRefusal(input: Workspace!, want: String!): Void {
-    let got = generated(input).file("dagger.gen.go").contents rescue { err: Error => err.message }
+    let got = generated(input).file("dagger.gen.go").contents rescue { err: Error! => err.message }
     assert("generation did not refuse with " + want + ": " + got) { got.contains(want) }
     null
   }
@@ -172,7 +172,7 @@ type SourcesChecks {
     let refused = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true).generateScope(
       ws: app.withWorkdir("caller").withNewFile("dagger-module.toml", uncovered), isModule: true, name: "include-caller", clients: clients,
     ).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("an uncovered dependency was not refused: " + refused) {
       refused.contains("dagger-module.toml depends on other, which the scope's clients do not list")
@@ -183,7 +183,7 @@ type SourcesChecks {
     let refusedSource = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true).generateScope(
       ws: app.withWorkdir("caller").withNewFile("dagger.json", bySource), isModule: true, name: "include-caller", clients: clients,
     ).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("an uncovered dependency source was not refused: " + refusedSource) {
       refusedSource.contains("dagger.json depends on ../elsewhere, which the scope's clients do not list")
@@ -192,7 +192,7 @@ type SourcesChecks {
     let refusedNameless = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true).generateScope(
       ws: app.withWorkdir("caller").withNewFile("dagger-module.toml", nameless), isModule: true, name: "include-caller", clients: clients,
     ).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("a dependency without name or source was not refused: " + refusedNameless) {
       refusedNameless.contains("dagger-module.toml has a dependency without name or source")
@@ -201,7 +201,7 @@ type SourcesChecks {
       ws: app.withWorkdir("caller").withNewFile("dagger.json", "{\"name\": \"include-caller\", \"sdk\": \"go\", \"dependencies\": [\"\"]}\n"),
       isModule: true, name: "include-caller", clients: clients,
     ).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("an empty dependency string was not refused: " + refusedEmpty) {
       refusedEmpty.contains("dagger.json has a dependency without name or source")
@@ -211,7 +211,7 @@ type SourcesChecks {
     let refusedMixed = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true).generateScope(
       ws: app.withWorkdir("caller").withNewFile("dagger.json", mixed), isModule: true, name: "include-caller", clients: clients,
     ).file("dagger-module.toml").contents rescue {
-      err: Error => err.message
+      err: Error! => err.message
     }
     assert("a mixed dependency list was not refused: " + refusedMixed) {
       refusedMixed.contains("dagger.json mixes dependency strings and objects")

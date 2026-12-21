@@ -65,7 +65,7 @@ type ManifestChecks {
       name: "app",
       clients: [target],
     )
-    let schema = rebuilt.withWorkdir(".").moduleSource("/" + scope).clientSchemaIntrospectionJSON.contents
+    let schema = rebuilt.withWorkdir(".").moduleSource("/" + scope).clientSchemaIntrospectionJson.contents
     assert("generated Go module did not compile and expose its function") {
       schema.contains("\"hello\"")
     }

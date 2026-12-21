@@ -123,7 +123,7 @@ type IgnoreChecks {
         .withNewFile(".dagger-generated.json", "{\"version\":1,\"files\":{" + JSON.encode(path) + ":\"0000000000000000000000000000000000000000000000000000000000000000\"}}")
       let refused = goSdk(dangEntrypoint: true, unifiedClients: false)
         .generateScope(ws: source.asWorkspace, isModule: true, name: "git-metadata", clients: [])
-        .file("dagger.gen.go").contents rescue { err: Error => err.message }
+        .file("dagger.gen.go").contents rescue { err: Error! => err.message }
       assert("ownership accepted Git metadata: " + path + ": " + refused) {
         refused.contains("invalid generated ownership entry " + JSON.encode(path))
       }

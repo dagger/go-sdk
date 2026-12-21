@@ -1,4 +1,10 @@
 dang.toml
 !helpers/core-codegen/dang.toml
+!/.dagger/modules/go-sdk-dev/dang.toml
+!/.dagger/modules/e2e/dang.toml
+!/.dagger/modules/e2e/fixtures/error/leaf/dang.toml
+!/.dagger/modules/e2e/fixtures/manifest/dep/dang.toml
+!/.dagger/modules/e2e/fixtures/moved/dep/dang.toml
+!/.dagger/modules/e2e/fixtures/target/dep/dang.toml
 !/.dagger/modules/**/internal/dagger/entrypoint/dang.toml
 .dagger/modules/e2e/fixtures/client/out/

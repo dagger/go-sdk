@@ -4,12 +4,13 @@ import (
 	"context"
 
 	sdk "dagger.io/dagger"
+	"dagger.io/dagger/core"
 	"example.com/legacy-client-dep/internal/dagger"
 )
 
 type ClientDep struct{}
 
-// Greet exercises the public SDK imports and root methods used before the split.
+// Greet exercises the public SDK imports and the core root a connected client queries.
 func (*ClientDep) Greet(ctx context.Context, name string) (string, error) {
 	client, err := sdk.Connect(ctx)
 	if err != nil {
@@ -17,7 +18,7 @@ func (*ClientDep) Greet(ctx context.Context, name string) (string, error) {
 	}
 	defer client.Close()
 	message := "hello " + name
-	return client.Container().WithNewFile("/greet", message).File("/greet").Contents(ctx)
+	return core.NewQuery(client).Container().WithNewFile("/greet", message).File("/greet").Contents(ctx)
 }
 
 func (*ClientDep) Container(value string) *dagger.Container {
