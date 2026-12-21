@@ -309,7 +309,7 @@ type TargetChecks {
     }
     let again = goSdk(unifiedClients: false).generateScope(ws: first, isModule: true, name: name, clients: [])
     assert("generating again changed files") { again.changes(first).isEmpty }
-    let loaded = first.withWorkdir(".").moduleSource("/" + scopePath).introspectionSchemaJSON.contents
+    let loaded = first.withWorkdir(".").moduleSource("/" + scopePath).introspectionSchemaJson.contents
     assert("the generated module did not load") { loaded.contains("\"__schema\"") }
     let pinned = goSdk(unifiedClients: false, targetVersion: floor).generateScope(ws: first, isModule: true, name: name, clients: [])
     assert("the embedded entrypoint does not declare the setting:\n" + pinned.file("internal/dagger/entrypoint/main.dang").contents) {
