@@ -1,7 +1,0 @@
-{
-  "name": "moved-dep",
-  "engineVersion": "v1.0.0-beta.34",
-  "sdk": {
-    "source": "dang"
-  }
-}
