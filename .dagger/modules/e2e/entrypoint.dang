@@ -11,7 +11,7 @@ type EntrypointChecks {
   let dangConfigPath: String! = "internal/dagger/entrypoint/dang.toml"
 
   """The release this Go SDK is built for: defaultTarget in go-sdk.dang."""
-  let sdkTarget: String! = "v1.0.0-beta.34"
+  let sdkTarget: String! = "v1.0.0"
 
   let exists(ws: Workspace!, path: String!): Boolean! {
     ws.directory(".", include: [path]).exists(path)
@@ -417,7 +417,7 @@ type EntrypointChecks {
       .withMountedCache("/root/.cache/go-build", cacheVolume("go-build"))
       .withDirectory("/probe", ws.directory("/" + fixtureRoot + "/probe"))
       .withDirectory("/workspace", ws.directory("/", include: include.map { dir => dir + "/**" }))
-      .withNewFile("/probe/go.mod", "module example.com/probe\n\ngo 1.27\n\nrequire dagger.io/dagger v1.0.0-beta.34\n")
+      .withNewFile("/probe/go.mod", "module example.com/probe\n\ngo 1.27\n\nrequire dagger.io/dagger v1.0.0\n")
       .withWorkdir("/probe")
       .withExec(["go", "mod", "tidy"])
       .withEnvVariable("MODULE_PATH", path)
@@ -437,8 +437,8 @@ type EntrypointChecks {
   Unified bindings don't offer module code what only the engine's main
   client may call, as the Go runtime's embedded bindings don't: code that
   calls dag.Host, dag.Engine or dag.CurrentWorkspace doesn't compile, and
-  the rest of core's Query, such as dag.Container, does, also for a target
-  whose library lacks fields that the engine serves in that target's view.
+  the rest of core's Query, such as dag.Container, does, also for a module
+  pinned to the floor.
   """
   mainClientCallsCheck(ws: Workspace!): Void @check {
     let input = ws
@@ -448,17 +448,16 @@ type EntrypointChecks {
     assert("the unified module has no global client") {
       unifiedGlobalApp(input).file("dagger.gen.go").contents.contains("var dag ")
     }
-    # The floor's library can lack fields this engine serves in the floor's
-    # view, and generation compiles the module.
-    let older = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true, targetVersion: "v1.0.0-beta.26").generateScope(
+    # A module pinned to the floor compiles.
+    let pinned = goSdk(dangEntrypoint: true, unifiedClients: true, globalClient: true, targetVersion: "v1.0.0").generateScope(
       ws: input, isModule: true, name: "generate-app", clients: [],
     )
-    assert("the floor module's library is not pinned:\n" + older.file("go.mod").contents) {
-      older.file("go.mod").contents.contains("dagger.io/dagger v1.0.0-beta.26\n")
+    assert("the floor module's library is not pinned:\n" + pinned.file("go.mod").contents) {
+      pinned.file("go.mod").contents.contains("dagger.io/dagger v1.0.0\n")
     }
-    assert("the floor module does not list dagger/go in its manifest only:\n" + older.file("dagger-module.toml").contents) {
-      older.file("dagger-module.toml").contents.contains("[[dependencies]]\nname = \"go\"\nsource = \"github.com/dagger/go@") and
-        dangConfig(older).field(["imports", "Dagger"]).fields.contains("modules") == false
+    assert("the floor module does not list dagger/go in dang.toml only:\n" + pinned.file("dagger-module.toml").contents) {
+      pinned.file("dagger-module.toml").contents.contains("[[dependencies]]") == false and
+        dangConfig(pinned).field(["imports", "Dagger", "modules", "go", "source"]).asString.hasPrefix("github.com/dagger/go@")
     }
     ["Host", "Engine", "CurrentWorkspace"].each { call =>
       let calling = input.withNewFile("main_client.go", "package generate_app\n\nvar _ = dag." + call + "()\n")

@@ -5,7 +5,7 @@ module's schema names from the engine (ModuleSource.naming), and Go
 identifiers are the engine's formatting at the version of the schema the
 bindings are generated from.
 
-It needs an engine at v1.0.0-beta.26 or later, so no check runs it yet. cli
+It needs an engine at v1.0.0 or later, so no check runs it yet. cli
 is that engine's dagger CLI, which runs nested in this session:
 
   dagger -m .dagger/modules/e2e call naming --cli "$(command -v dagger)" calls-check --ws .
@@ -17,7 +17,7 @@ type NamingChecks {
 
   """
   The fixture generated as an embedded entrypoint module. Generation writes
-  the target's v1.0.0-beta.34 dang.toml before asking for the module's names.
+  the target's v1.0.0 dang.toml before asking for the module's names.
   With pinned, an existing pre-cut import is upgraded; without it, the
   generated import is new.
   """
@@ -76,7 +76,7 @@ type NamingChecks {
       let module = generated.directory(".")
       let label = if (want.pinned) { "the upgraded module" } else { "the new module" }
       assert(label + " does not declare the target") {
-        module.file("internal/dagger/entrypoint/dang.toml").contents.contains("v1.0.0-beta.34")
+        module.file("internal/dagger/entrypoint/dang.toml").contents.contains("\"v1.0.0\"")
       }
       let again = goSdk(dangEntrypoint: true, unifiedClients: false, globalClient: true).generateScope(
         ws: generated, isModule: true, name: "naming-app", clients: [],

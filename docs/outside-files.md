@@ -87,21 +87,19 @@ A function can therefore read `../lib/greet/greeting.txt` when it runs.
 
 ## Engine versions
 
-Every Dang entrypoint that go-sdk generates needs Dagger v1.0.0-beta.26 or
-later, with or without files outside the module directory: the first release
-whose Go library spells its identifiers as the engine names them, which the
-generated code follows.
+Every Dang entrypoint that go-sdk generates needs Dagger v1.0.0 or later,
+with or without files outside the module directory.
 On v1.0.0-beta.17 and older, loading the module fails with
 `field "types": missing argument "workspace" required by interface`.
 The error prints the line above the entrypoint type, which reads
-`# Needs Dagger v1.0.0-beta.26 or later; engines before v1.0.0-beta.18 report a missing "workspace" argument.`
+`# Needs Dagger v1.0.0 or later; engines before v1.0.0-beta.18 report a missing "workspace" argument.`
 Generation fails on an engine before v1.0.0-beta.26: it asks the engine for
 the module's schema names (`ModuleSource.naming`) and its Go identifiers
 (`formatIdentifiers`).
 
 ## The release the generated code targets
 
-Each go-sdk release targets one Dagger release, v1.0.0-beta.34 today.
+Each go-sdk release targets one Dagger release, v1.0.0 today.
 A module with the Dang entrypoint and unified clients pins
 `dagger.io/dagger` in `go.mod` to exactly that release.
 The library of v1.0.0-beta.29 and later needs Go 1.27, so generation for
@@ -124,8 +122,8 @@ Dependency clients still read the running engine's schema.
 An engine update can change a dependency client if the engine's view of
 that dependency changes.
 An SDK update changes the targeted release unless `targetVersion` pins it.
-The `targetVersion` setting pins a release between v1.0.0-beta.26 and the
-release after the SDK's, the release in flight (v1.0.0-beta.35 today);
+The `targetVersion` setting pins a release between v1.0.0 and the
+release after the SDK's, the release in flight (v1.0.1 today);
 generation refuses a setting outside that range.
 A release after the SDK's own generates on an engine of that release, and
 with unified clients needs its `dagger.io/dagger` published or replaced.
@@ -174,7 +172,7 @@ Remove a stale `fat`.
 
 ```toml
 [sdks.go.scopes."path/to/module".settings]
-targetVersion = "v1.0.0-beta.26"
+targetVersion = "v1.0.0"
 ```
 
 `dagger doctor` reports unknown settings under `[modules.<name>.settings]`;
@@ -218,7 +216,7 @@ entrypoint and unified bindings for a new module. On `dagger generate`,
 existing modules keep their runtime or entrypoint and binding style.
 Set both settings to `true` to migrate a Go runtime module to the generated
 entrypoint with unified bindings.
-The module then needs Dagger v1.0.0-beta.26 or later.
+The module then needs Dagger v1.0.0 or later.
 The generated entrypoint loads the module's types without running it.
 It supports `package main` and importable packages, and needs a `go.mod` in
 the module directory: generation refuses a module that shares the `go.mod`
@@ -249,7 +247,7 @@ A module whose manifest names a remote `[entrypoint]` source, a module or
 git reference, gets the generated entrypoint at its next `dagger generate`,
 which reports the replacement.
 This replacement also applies when `dangEntrypoint = false`.
-The module then needs Dagger v1.0.0-beta.26 or later.
+The module then needs Dagger v1.0.0 or later.
 
 Generation does not replace a custom `[runtime]` or a local `[entrypoint]`
 path that the SDK did not generate.
