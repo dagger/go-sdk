@@ -16,3 +16,7 @@ source = ".dagger/modules/go-sdk-dev"
 
 [sdks.dang.scopes.".dagger/modules/go-sdk-dev"]
 is-module = true
+
+[sdks.dang.scopes."."]
+is-module = true
+clients = ["dagger.io/sdk/helpers@v1.0.16"]
