@@ -3,7 +3,7 @@
 # Run `dagger lock update` to refresh the pinned versions.
 [["version","2"]]
 ["","git-latest",["github.com/dagger/alpine"],"refs/heads/main"]
-["","git-latest",["github.com/dagger/dang-sdk"],"refs/tags/v1.2.0"]
+["","git-latest",["github.com/dagger/dang-sdk"],"refs/tags/v1.3.0"]
 ["","git-latest",["github.com/dagger/go",["tagPrefix","gobuild"],["version","v0.5.0"]],"refs/tags/v0.5.0"]
 ["","git-latest",["github.com/dagger/go",["tagPrefix","gomod"],["version","v0.5.0"]],"refs/tags/v0.5.0"]
 ["","git-latest",["github.com/dagger/go",["version","v0.5.0"]],"refs/tags/v0.5.0"]
@@ -18,6 +18,7 @@
 ["","git-sha",["github.com/dagger/alpine","main"],"ff6a5f4c28364912d92c00e682dd0bf19f524ef9"]
 ["","git-sha",["github.com/dagger/alpine","refs/heads/main"],"ff6a5f4c28364912d92c00e682dd0bf19f524ef9"]
 ["","git-sha",["github.com/dagger/dang-sdk","refs/tags/v1.2.0"],"a0fd3dbdfc69deddca847cd6986e494f6d54fc01"]
+["","git-sha",["github.com/dagger/dang-sdk","refs/tags/v1.3.0"],"dc67b67faaf03909268095e1dc2449411d654530"]
 ["","git-sha",["github.com/dagger/go","refs/tags/v0.5.0"],"262b66dc9683ed6c2bcd55a8f5b85eff62b1c152"]
 ["","git-sha",["github.com/dagger/sdk-helpers","main"],"7472f0a11f0e7adfbe3241bf5275c85d0afec378"]
 ["","git-sha",["github.com/dagger/sdk-helpers","refs/tags/v1.0.11"],"3be7456c40d9206b648ac44e418f30aa79bc6190"]
