@@ -21,3 +21,8 @@ is-module = true
 is-module = true
 name = "go-sdk"
 clients = ["dagger.io/sdk/helpers@v1.0.16"]
+
+[sdks.dang.scopes.".dagger/modules/e2e"]
+is-module = true
+name = "e2e"
+clients = ["./helpers/core-codegen", "."]
