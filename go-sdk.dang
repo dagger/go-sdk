@@ -1172,12 +1172,17 @@ type GoSdk {
     # anchor, beside the paths it includes.
     let buildRoot = if (included) { "/src/" + includes.file("module").contents } else { "/src" }
     let tree = if (included) { includedTree(ws, moduleSource, includes) } else { moduleSource }
-    # The entrypoint is checked against the schema it's served at, the
-    # entrypoint source's, which can differ from the bindings' (an enum's
-    # members are spelled by the view).
+    # Compile the library of the targeted release before the module's files
+    # are added, so that module generations running together share this step
+    # and don't each compile it. It only saves time: its failure is left in
+    # its log and generation goes on.
     let inputs = builder
+      .withExec(["module-codegen", "warm", "--dagger-version", target], expect: ReturnType.ANY)
       .withDirectory("/src", tree)
       .withFile("/schema.json", source.introspectionSchemaJson)
+      # The entrypoint is checked against the schema it's served at, the
+      # entrypoint source's, which can differ from the bindings' (an enum's
+      # members are spelled by the view).
       .withFile("/contract-schema.json", contractSchema)
     let goInputs = inputs.withEnvVariable("GOWORK", "off")
     let codegen = runTool(goInputs, [
