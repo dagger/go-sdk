@@ -1602,13 +1602,22 @@ type GoSdk {
   }
 
   """
-  The repository of a Git module and the Git workspace, which tell whether the
-  module is part of that workspace.
+  The repository of a Git module and, where the module is at the Git
+  workspace's commit, that workspace: together they tell whether the module is
+  part of it. The generator uses the workspace only then, so it is otherwise
+  left empty, as every commit would give the generator a new input.
   """
   let gitMetaJSON(target: ModuleSource!, ws: Workspace!): String! {
     if (target.kind != GIT_SOURCE) { return "" }
-    let commit = ws.git.head.commit rescue { err: Error! => "" }
-    ",\"workspace\":{\"address\":" + JSON.encode(ws.address) + ",\"commit\":" + JSON.encode(commit) + "}" +
+    # A local workspace's file:// address matches no module's repository, and
+    # asking for its head reads the client's Git checkout.
+    let head = if (ws.address.hasPrefix("file://")) { "" } else {
+      ws.git.head.commit rescue { err: Error! => "" }
+    }
+    let ours = head != "" and head == target.pin
+    let address = if (ours) { ws.address } else { "" }
+    let commit = if (ours) { head } else { "" }
+    ",\"workspace\":{\"address\":" + JSON.encode(address) + ",\"commit\":" + JSON.encode(commit) + "}" +
       ",\"git\":{\"cloneRef\":" + JSON.encode(target.cloneRef) + ",\"htmlRepoURL\":" + JSON.encode(target.htmlRepoUrl) + "}"
   }
 
