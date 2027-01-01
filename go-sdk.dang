@@ -1122,11 +1122,14 @@ type GoSdk {
     # A module whose manifest names an entrypoint and no dependencies loads
     # through that entrypoint, which is not generated yet. A fresh runtime
     # manifest of the targeted release gives the engine a module it can
-    # serve a schema for.
+    # serve a schema for. That schema comes from the manifest and its
+    # dependencies, so the module is loaded from an empty in-memory workspace
+    # and none of the client's files are read for it.
     let stagedManifest = sdkHelpers.moduleManifest
       .withName(name: name)
       .withLegacyGoRuntime(moduleSource: if (code == ".") { null } else { code }, engineVersion: target)
-    let staged = stagedManifest.generate(ws, lock: false, legacyJson: false)
+    let staging = directory.withDirectory(codePath, directory).asWorkspace.withWorkdir(scopePath)
+    let staged = stagedManifest.generate(staging, lock: false, legacyJson: false)
     let source = staged.withWorkdir(".").moduleSource(rootedPath(scopePath))
     let schemaVersion = source.engineVersion
     let served = entrypointModuleSource(scope.meta, name, scopePath, entrypointSource, target)
@@ -1137,7 +1140,7 @@ type GoSdk {
     let contractSchema = if (deps.length == 0) { served.introspectionSchemaJson } else {
       stagedManifest
         .withLegacyRuntimeDependencies(modules: deps)
-        .generate(ws, lock: false, legacyJson: false)
+        .generate(staging, lock: false, legacyJson: false)
         .withWorkdir(".")
         .moduleSource(rootedPath(scopePath))
         .introspectionSchemaJson
