@@ -314,34 +314,36 @@ type GoSdk {
     name: String!,
     clients: [ModuleSource!]!,
   ): Workspace! {
-    let hadManifest = exists(ws, "dagger-module.toml") or exists(ws, "dagger.json")
-    let entrypoint = isModule and usesEntrypoint(ws, hadManifest)
+    let scope = readScope(ws)
+    let hadManifest = exists(scope.meta, "dagger-module.toml") or exists(scope.meta, "dagger.json")
+    let entrypoint = isModule and usesEntrypoint(scope.meta, hadManifest)
     # The bindings are in the module's Go code directory.
-    let unified = usesUnifiedModule(codeWorkspace(ws), entrypoint)
-    if (isModule and entrypoint and remoteEntrypoint(ws) == "" and hasCustomRunner(ws)) {
+    let unified = usesUnifiedModule(codeWorkspace(scope.meta), entrypoint)
+    if (isModule and entrypoint and remoteEntrypoint(scope.meta) == "" and hasCustomRunner(scope.meta)) {
       raise "module " + JSON.encode(name) + " uses a runtime or a local entrypoint that the Go SDK did not generate, and generation does not replace it; set dangEntrypoint = false in the scope's settings in dagger.toml to keep it"
     }
     if (isModule and !entrypoint and globalClient == false) {
       raise "globalClient = false requires dangEntrypoint = true; legacy Go runtime codegen retains its global client"
     }
     # A generated entrypoint gets the refusal that names the setting it needs.
-    if (isModule and !entrypoint and unified and !hasCustomRunner(ws) and !hasGeneratedEntrypoint(ws)) {
+    if (isModule and !entrypoint and unified and !hasCustomRunner(scope.meta) and !hasGeneratedEntrypoint(scope.meta)) {
       raise "unifiedClients = true requires dangEntrypoint = true for embedded module bindings; built-in Go runtime codegen cannot generate shared core types: set unifiedClients = false in the scope's settings in dagger.toml to keep the Go runtime"
     }
-    if (isModule and targetVersion != "" and !entrypoint and !hasCustomRunner(ws)) {
+    if (isModule and targetVersion != "" and !entrypoint and !hasCustomRunner(scope.meta)) {
       raise "targetVersion applies to a module with a Dang entrypoint; the Go runtime generates this module's code for the engineVersion of its manifest: set dangEntrypoint = true in the module's dagger.toml settings to migrate, or remove targetVersion"
     }
+    # A starter adds files, so the scope with one is read again.
     let initialized = if (isModule and !hadManifest and !hasGoSource(ws)) {
-      mergeGenerated(ws, renderedTemplate(ws, name, template, entrypoint, unified))
+      readScope(mergeGenerated(ws, renderedTemplate(ws, name, template, entrypoint, unified)))
     } else {
-      ws
+      scope
     }
     if (isModule) {
       checkEntrypointScope(initialized, hadManifest, clients, entrypoint, unified)
     }
 
     if (isModule and entrypoint) {
-      let remote = remoteEntrypoint(initialized)
+      let remote = remoteEntrypoint(initialized.meta)
       if (remote != "") {
         print("module " + JSON.encode(name) + " named the entrypoint " + remote + " in its manifest; the generated entrypoint replaces it and needs Dagger " + versions.sourcesFloor + " or later")
       }
@@ -350,28 +352,32 @@ type GoSdk {
       # choosing, and bindings generated at a newer engine's view can use
       # fields that view lacks.
       let target = targetRelease("module " + JSON.encode(name), versions)
-      checkDangConfig(initialized, target, entrypointDir(initialized))
+      checkDangConfig(initialized.meta, target, entrypointDir(initialized.meta))
       # dagger/go, which builds the module's process, is the entrypoint's
       # own dependency, not a client of the module's.
       let entrypointDeps = if (usesDaggerGo(name, target)) { [moduleSource(versions.daggerGo)] } else { [] :: [ModuleSource!]! }
       # Clients go to the module's Go root, which is in its Go code directory.
+      # The clients step writes ownership records and can change go.mod, so
+      # the scope is read again after it.
       let withClients = if (unified) {
-        generateStandaloneClients(codeWorkspace(initialized), clients, true, target, false, normalizePath(initialized.cwd)).withWorkdir(normalizePath(initialized.cwd))
+        let code = below(initialized, codeSubpath(initialized.meta))
+        let moduleDir = normalizePath(initialized.ws.cwd)
+        readScope(generateStandaloneClients(code, clients, true, target, false, moduleDir).withWorkdir(moduleDir))
       } else { initialized }
       entrypointModule(withClients, name, unified, target, entrypointDeps)
-    } else if (isModule and hasCustomRunner(initialized)) {
+    } else if (isModule and hasCustomRunner(initialized.meta)) {
       # A runtime or entrypoint the user chose remains theirs. Only explicitly
       # requested standalone clients are generated beside it.
-      if (clients.length == 0) { initialized } else {
-        generateStandaloneClients(initialized, clients, false, "", true, normalizePath(initialized.cwd))
+      if (clients.length == 0) { initialized.ws } else {
+        generateStandaloneClients(initialized, clients, false, "", true, normalizePath(initialized.ws.cwd))
       }
     } else if (isModule) {
-      let configured = generatedManifest(initialized, name, clients, hadManifest)
+      let configured = generatedManifest(initialized.ws, name, clients, hadManifest)
       let generated = mergeGenerated(configured, generatedModuleCode(configured))
       # generatedModuleCode excludes manifests, so the configured ones survive
       # the merge. Rewriting them here would repeat the same workspace edit.
       if (dualClients) {
-        generateStandaloneClients(generated, clients, false, "", false, normalizePath(generated.cwd))
+        generateStandaloneClients(unread(generated), clients, false, "", false, normalizePath(generated.cwd))
       } else {
         generated
       }
@@ -478,8 +484,90 @@ type GoSdk {
 
   """The workspace at the module's Go code directory."""
   let codeWorkspace(ws: Workspace!): Workspace! {
-    let code = codeSubpath(ws)
-    if (code == ".") { ws } else { ws.withWorkdir(normalizePath(normalizePath(ws.cwd) + "/" + code)) }
+    workspaceAt(ws, codeSubpath(ws))
+  }
+
+  """The workspace at a directory below ws.cwd."""
+  let workspaceAt(ws: Workspace!, dir: String!): Workspace! {
+    if (dir == ".") { ws } else { ws.withWorkdir(normalizePath(normalizePath(ws.cwd) + "/" + dir)) }
+  }
+
+  """
+  A scope as generation reads it: ws, and meta, the files of ws that
+  generation asks about by name, read once. Ask meta by name; read trees and
+  write through ws. The two travel together and meta comes only from ws, so a
+  workspace with new writes is read again.
+  """
+  let readScope(workspace: Workspace!): {{ws: Workspace!, meta: Workspace!}}! {
+    {{ws: workspace, meta: scopeMetadata(workspace)}}
+  }
+
+  """A scope whose names are asked of ws itself."""
+  let unread(workspace: Workspace!): {{ws: Workspace!, meta: Workspace!}}! {
+    {{ws: workspace, meta: workspace}}
+  }
+
+  """A scope seen from a directory below its cwd."""
+  let below(scope: {{ws: Workspace!, meta: Workspace!}}!, dir: String!): {{ws: Workspace!, meta: Workspace!}}! {
+    {{ws: workspaceAt(scope.ws, dir), meta: workspaceAt(scope.meta, dir)}}
+  }
+
+  """
+  A workspace holding the files of the scope at ws.cwd that generation asks
+  about by name, at the same paths and with the same cwd. It takes two reads
+  of ws: the manifests, which name the Go code directory, then the rest. A
+  question about a path that is not listed here is answered "no", so every
+  such path belongs in this list. It is ws itself where the files can't be
+  named up front or a read leaves them out.
+  """
+  let scopeMetadata(ws: Workspace!): Workspace! {
+    let scope = normalizePath(ws.cwd)
+    let manifests = present(ws.directory(".", include: ["dagger-module.toml", "dagger.json"]).sync)
+    let named = workspaceOf(manifests, scope)
+    let code = codeSubpath(named)
+    # A code directory outside the module or with pattern characters can't be
+    # listed literally, and an entrypoint source that may be a local path or a
+    # module reference is looked up in the module directory, whatever it names.
+    let remote = remoteEntrypoint(named)
+    if (leavesModule(code) or code.splitMatches(`[*?\[\\]`).length > 1 or code.hasPrefix("!") or
+      (remote != "" and !remote.contains(":"))) {
+      return ws
+    }
+    let entrypoint = under(code, entrypointPath)
+    # Client generation at the module directory asks there, whatever the
+    # manifest names; the entrypoint's steps ask in the code directory.
+    let generated = unique([".", code]).reduce([] :: [String!]!) { found, dir =>
+      found + [
+        under(dir, "go.mod"),
+        under(dir, ".dagger-generated.json"),
+        under(dir, "internal/dagger/clients/*/.dagger-generated.json"),
+      ]
+    }
+    let configs = ancestors(entrypoint).map { dir => under(dir, "dang.toml") }
+    let paths = unique(generated + configs + [
+      under(code, "internal/dagger/dagger.gen.go"),
+      entrypoint + "/main.dang",
+    ])
+    let files = present(ws.directory(".", include: paths, exclude: paths.map { path => path + "/**" }).sync)
+    # A read with patterns does not follow a link to a directory, so a linked
+    # code directory is missing from it.
+    if (code != "." and !files.exists(code, expectedType: ExistsType.DIRECTORY_TYPE)) { return ws }
+    workspaceOf(manifests.withDirectory(".", files), scope)
+  }
+
+  """A read that matched nothing leaves no directory to build on."""
+  let present(dir: Directory!): Directory! {
+    if (dir.exists(".")) { dir } else { directory }
+  }
+
+  """A workspace with files at scope and its cwd there."""
+  let workspaceOf(files: Directory!, scope: String!): Workspace! {
+    directory.withDirectory(scope, directory).withDirectory(scope, files).asWorkspace.withWorkdir(scope)
+  }
+
+  """findClientRoot of a scope, asking meta about its cwd first."""
+  let goRootFrom(scope: {{ws: Workspace!, meta: Workspace!}}!): String {
+    if (exists(scope.meta, "go.mod")) { normalizePath(scope.ws.cwd) } else { findClientRoot(scope.ws) }
   }
 
   """The generated entrypoint's directory, relative to the module directory."""
@@ -630,24 +718,26 @@ type GoSdk {
   code calls the clients; empty for a scope without a module.
   """
   let generateStandaloneClients(
-    ws: Workspace!,
+    scope: {{ws: Workspace!, meta: Workspace!}}!,
     clients: [ModuleSource!]!,
     moduleUnified: Boolean!,
     target: String!,
     keepStyle: Boolean!,
     moduleDir: String!,
   ): Workspace! {
+    let ws = scope.ws
     let originalScope = normalizePath(ws.cwd)
-    let goScope = findClientRoot(ws)
+    let goScope = goRootFrom(scope)
     if (goScope == null) {
       if (clients.length == 0) { return ws }
       raise "cannot generate Go clients without a go.mod"
     } else {
-      let scoped = ws.withWorkdir(goScope)
+      # meta holds the Go root's files where that root is the cwd.
+      let scoped = if (goScope == originalScope) { scope } else { unread(ws.withWorkdir(goScope)) }
       # A Go scope has one library: the targeted release when the setting or
       # a unified client asks for it. Embedded clients alone keep following
       # the running engine.
-      let unifiedScope = clients.filter { client => unifiedClient(scoped, client, moduleUnified, keepStyle) }.length > 0
+      let unifiedScope = clients.filter { client => unifiedClient(scoped.ws, client, moduleUnified, keepStyle) }.length > 0
       let pinned = if (target != "") { target } else if (targetVersion != "" or unifiedScope) {
         targetRelease("scope " + JSON.encode(goScope), versions)
       } else { "" }
@@ -658,7 +748,7 @@ type GoSdk {
       let libraryRelease = if (pinned != "") { pinned } else {
         clients.reduce("") { newest, client => if (newest == "" or releasePrecedes(newest, client.engineVersion)) { client.engineVersion } else { newest } }
       }
-      let base = clientCodegenBase(scoped.file("go.mod"), libraryRelease).withDirectory(
+      let base = clientCodegenBase(scoped.meta.file("go.mod"), libraryRelease).withDirectory(
         "/out",
         inputs,
       ).withNewFile("/removed-clients.txt", "")
@@ -666,7 +756,7 @@ type GoSdk {
       # Only the completed batch needs to be merged into the workspace.
       let subject = "scope " + JSON.encode(goScope)
       let generated = clients.reduce(base) { current, client =>
-        generateStandaloneClient(current, client, unifiedClient(scoped, client, moduleUnified, keepStyle), ws, pinned, subject, moduleDir)
+        generateStandaloneClient(current, client, unifiedClient(scoped.ws, client, moduleUnified, keepStyle), ws, pinned, subject, moduleDir)
       }
       let pruned = generated.withExec([
         "dagger-go-sdk-codegen", "prune-clients",
@@ -688,9 +778,9 @@ type GoSdk {
         }
       }
       let output = completed.directory("/out")
-      checkGenerated(scoped, output, ["internal/dagger/clients/*/.dagger-generated.json"])
+      checkGenerated(scoped.ws, output, ["internal/dagger/clients/*/.dagger-generated.json"])
       let changed = output.changes(inputs).layer
-      let merged = mergeGenerated(scoped, changed)
+      let merged = mergeGenerated(scoped.ws, changed)
       let removed = pruned.file("/removed-clients.txt").contents.split("\n").filter { p => p != "" }
       removed.reduce(merged) { current, p => current.withoutFile(p) }.withWorkdir(originalScope)
     }
@@ -701,13 +791,14 @@ type GoSdk {
   paths remain readable when ignored, so pruning and user-edit checks keep
   working without importing unrelated ignored files.
   """
-  let generationInputs(ws: Workspace!, records: [String!]!): Directory! {
+  let generationInputs(scope: {{ws: Workspace!, meta: Workspace!}}!, records: [String!]!): Directory! {
+    let ws = scope.ws
     let filtered = ws.directory(".", exclude: ["**/.git"], gitignore: true)
-    let metadata = ownershipDirectory(ws, records)
+    let metadata = ownershipDirectory(scope.meta, records)
     let manifests = metadata.glob("**").filter { path => path.hasSuffix(".dagger-generated.json") }
       .map { path => checkedOwnershipPath(path) }
     let paths = manifests.reduce(["go.mod", "go.sum"]) { found, manifest =>
-      let owned = ownershipFiles(ws.file(manifest).contents)
+      let owned = ownershipFiles(scope.meta.file(manifest).contents)
       let base = manifest.trimSuffix(".dagger-generated.json")
       found + [manifest] + owned.map { path => base + path }
     }
@@ -856,15 +947,16 @@ type GoSdk {
   Without dangEntrypoint, refuse a module generated with one: the Go runtime
   cannot load the importable package it uses.
   """
-  let checkEntrypointScope(ws: Workspace!, hadManifest: Boolean!, clients: [ModuleSource!]!, entrypoint: Boolean!, unified: Boolean!): Void {
+  let checkEntrypointScope(scope: {{ws: Workspace!, meta: Workspace!}}!, hadManifest: Boolean!, clients: [ModuleSource!]!, entrypoint: Boolean!, unified: Boolean!): Void {
+    let meta = scope.meta
     if (entrypoint) {
-      let code = codeWorkspace(ws)
-      let enclosingRoot = findClientRoot(code)
-      if (enclosingRoot != null and enclosingRoot != normalizePath(code.cwd)) {
-        if (code.cwd == ws.cwd) {
+      let code = below(scope, codeSubpath(meta))
+      let enclosingRoot = goRootFrom(code)
+      if (enclosingRoot != null and enclosingRoot != normalizePath(code.ws.cwd)) {
+        if (code.ws.cwd == scope.ws.cwd) {
           raise "Dang entrypoints need a go.mod in the module directory; create a go.mod there before generating"
         }
-        raise "Dang entrypoints need a go.mod in the module's Go code directory, " + JSON.encode(codeSubpath(ws)) + "; create a go.mod there before generating"
+        raise "Dang entrypoints need a go.mod in the module's Go code directory, " + JSON.encode(codeSubpath(meta)) + "; create a go.mod there before generating"
       }
       if (clients.length > 0 and !unified) {
         raise "a Dang entrypoint with embedded bindings cannot use other modules; set unifiedClients = true in the scope's settings in dagger.toml"
@@ -874,17 +966,17 @@ type GoSdk {
       }
       # The dagger/go dependency is the generator's own, which it writes again
       # or drops by the daggerGo setting.
-      let ownNames = if (listsDaggerGo(ws)) { [daggerGoName] } else { [] :: [String!]! }
+      let ownNames = if (listsDaggerGo(meta)) { [daggerGoName] } else { [] :: [String!]! }
       let clientNames = clients.map { client => client.moduleOriginalName } + ownNames
       let clientSources = clients.map { client => client.asString }
-      refuseManifestSettings("dagger-module.toml", decodedManifest(ws), "runtime", clientNames, clientSources)
-      let legacyJSON = if (exists(ws, "dagger.json")) {
-        Dagger.json.withContents(ws.file("dagger.json").contents :: Dagger.JSON!)
+      refuseManifestSettings("dagger-module.toml", decodedManifest(meta), "runtime", clientNames, clientSources)
+      let legacyJSON = if (exists(meta, "dagger.json")) {
+        Dagger.json.withContents(meta.file("dagger.json").contents :: Dagger.JSON!)
       } else {
         null
       }
       refuseManifestSettings("dagger.json", legacyJSON, "sdk", clientNames, clientSources)
-    } else if (hasGeneratedEntrypoint(ws)) {
+    } else if (hasGeneratedEntrypoint(meta)) {
       raise "this module is generated with a Dang entrypoint, and the Go runtime cannot load its importable package; set dangEntrypoint = true, or change the package to main and remove the [entrypoint] table from dagger-module.toml"
     }
     null
@@ -1014,25 +1106,33 @@ type GoSdk {
   command, and the entrypoint into the module's Go root. sdk-helpers then
   writes the manifest that names the entrypoint and removes dagger.json.
   """
-  let entrypointModule(ws: Workspace!, name: String!, unified: Boolean!, target: String!, deps: [ModuleSource!]!): Workspace! {
+  let entrypointModule(scope: {{ws: Workspace!, meta: Workspace!}}!, name: String!, unified: Boolean!, target: String!, deps: [ModuleSource!]!): Workspace! {
+    let ws = scope.ws
     let scopePath = normalizePath(ws.cwd)
     # The module's Go code is in its directory or in the subdirectory its
     # manifest names; the generated files go there, and the manifest stays
     # in the module directory.
-    let code = codeSubpath(ws)
+    let code = codeSubpath(scope.meta)
     let codePath = normalizePath(scopePath + "/" + code)
-    let entrypointSource = entrypointDir(ws)
+    let entrypointSource = entrypointDir(scope.meta)
+    # The dang.toml that generation starts from, which nothing writes before
+    # the end of this function.
+    let config = entrypointSource + "/dang.toml"
+    let startingConfig = if (exists(scope.meta, config)) { scope.meta.file(config).contents } else { null }
     # A module whose manifest names an entrypoint and no dependencies loads
     # through that entrypoint, which is not generated yet. A fresh runtime
     # manifest of the targeted release gives the engine a module it can
-    # serve a schema for.
+    # serve a schema for. That schema comes from the manifest and its
+    # dependencies, so the module is loaded from an empty in-memory workspace
+    # and none of the client's files are read for it.
     let stagedManifest = sdkHelpers.moduleManifest
       .withName(name: name)
       .withLegacyGoRuntime(moduleSource: if (code == ".") { null } else { code }, engineVersion: target)
-    let staged = stagedManifest.generate(ws, lock: false, legacyJson: false)
+    let staging = directory.withDirectory(codePath, directory).asWorkspace.withWorkdir(scopePath)
+    let staged = stagedManifest.generate(staging, lock: false, legacyJson: false)
     let source = staged.withWorkdir(".").moduleSource(rootedPath(scopePath))
     let schemaVersion = source.engineVersion
-    let served = entrypointModuleSource(ws, name, scopePath, entrypointSource, target)
+    let served = entrypointModuleSource(scope.meta, name, scopePath, entrypointSource, target)
     let naming = served.naming
     # The entrypoint is checked against a schema with its dependencies; the
     # module's Go bindings come from the one without, so the module compiles
@@ -1040,7 +1140,7 @@ type GoSdk {
     let contractSchema = if (deps.length == 0) { served.introspectionSchemaJson } else {
       stagedManifest
         .withLegacyRuntimeDependencies(modules: deps)
-        .generate(ws, lock: false, legacyJson: false)
+        .generate(staging, lock: false, legacyJson: false)
         .withWorkdir(".")
         .moduleSource(rootedPath(scopePath))
         .introspectionSchemaJson
@@ -1048,12 +1148,15 @@ type GoSdk {
 
     # The generator updates go.mod and go.sum at the Go root, which can be
     # above the module. Without one, it creates go.mod in the module.
-    let goRoot = findClientRoot(ws.withWorkdir(codePath)) ?? codePath
+    let codeScope = below(scope, code)
+    let goRoot = goRootFrom(codeScope) ?? codePath
     let moduleRoot = moduleSubpath(goRoot, codePath)
     let prefix = if (moduleRoot == ".") { "" } else { moduleRoot + "/" }
     let workspaceRoot = ws.withWorkdir(goRoot)
-    let goVersion = if (exists(workspaceRoot, "go.mod")) {
-      requiredGoVersion(workspaceRoot.file("go.mod"), target)
+    # meta holds the Go root's files where that root is the code directory.
+    let root = if (moduleRoot == ".") { codeScope } else { unread(workspaceRoot) }
+    let goVersion = if (exists(root.meta, "go.mod")) {
+      requiredGoVersion(root.meta.file("go.mod"), target)
     } else { defaultGoVersion }
     # The images the entrypoint names come from versions.toml, so generated
     # code depends on this SDK and the module alone, never on when or where
@@ -1062,19 +1165,24 @@ type GoSdk {
     # is named by its tag, which its build looks up.
     let goImage = if (goVersion == defaultGoVersion) { versions.goImage } else { "golang:" + goVersion + "-alpine" }
     let builder = moduleCodegenBuilder(goImage)
-    let moduleSource = generationInputs(workspaceRoot, [prefix + ".dagger-generated.json", prefix + "internal/dagger/clients/*/.dagger-generated.json"])
+    let moduleSource = generationInputs(root, [prefix + ".dagger-generated.json", prefix + "internal/dagger/clients/*/.dagger-generated.json"])
     let includes = moduleIncludes(ws, builder, moduleSource, goRoot, moduleRoot, codePath)
     let included = lines(includes.file("include")).length > 0
     # A module with includes is generated where its build sees it: under its
     # anchor, beside the paths it includes.
     let buildRoot = if (included) { "/src/" + includes.file("module").contents } else { "/src" }
     let tree = if (included) { includedTree(ws, moduleSource, includes) } else { moduleSource }
-    # The entrypoint is checked against the schema it's served at, the
-    # entrypoint source's, which can differ from the bindings' (an enum's
-    # members are spelled by the view).
+    # Compile the library of the targeted release before the module's files
+    # are added, so that module generations running together share this step
+    # and don't each compile it. It only saves time: its failure is left in
+    # its log and generation goes on.
     let inputs = builder
+      .withExec(["module-codegen", "warm", "--dagger-version", target], expect: ReturnType.ANY)
       .withDirectory("/src", tree)
       .withFile("/schema.json", source.introspectionSchemaJson)
+      # The entrypoint is checked against the schema it's served at, the
+      # entrypoint source's, which can differ from the bindings' (an enum's
+      # members are spelled by the view).
       .withFile("/contract-schema.json", contractSchema)
     let goInputs = inputs.withEnvVariable("GOWORK", "off")
     let codegen = runTool(goInputs, [
@@ -1136,7 +1244,7 @@ type GoSdk {
     let manifested = sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
-      .generate(withDangConfig(pruned, target, entrypointSource, configDeps), lock: false, legacyJson: false)
+      .generate(withDangConfig(pruned, startingConfig, target, entrypointSource, configDeps), lock: false, legacyJson: false)
     if (deps.length == 0 or inDangConfig) { return manifested }
     # The entrypoint's dependencies, which manifest version 2 lists without a
     # runtime; sdk-helpers writes dependencies only with one.
@@ -1146,14 +1254,18 @@ type GoSdk {
     mergeGenerated(manifested, directory.withNewFile("dagger-module.toml", manifested.file("dagger-module.toml").contents + tables))
   }
 
-  let withDangConfig(ws: Workspace!, target: String!, entrypointSource: String!, deps: [ModuleSource!]!): Workspace! {
+  """
+  ws with the entrypoint's dang.toml configured, or ws itself when that
+  leaves startingConfig, the file's contents before generation, or null.
+  """
+  let withDangConfig(ws: Workspace!, startingConfig: String, target: String!, entrypointSource: String!, deps: [ModuleSource!]!): Workspace! {
     let scope = ws.withWorkdir(normalizePath(normalizePath(ws.cwd) + "/" + entrypointSource))
     let configured = sdkHelpers.loadDangConfig(scope)
       .withVersion(dangLanguage)
       .withDaggerImport(name: "Dagger", version: target)
       .withDaggerModules(ws: scope, name: "Dagger", modules: deps)
       .generate(scope)
-    if (exists(scope, "dang.toml") and configured.file("dang.toml").contents == scope.file("dang.toml").contents) {
+    if (startingConfig != null and configured.file("dang.toml").contents == startingConfig) {
       return ws
     }
     configured.withWorkdir(normalizePath(ws.cwd))
@@ -1269,10 +1381,12 @@ type GoSdk {
   let entrypointModuleSource(ws: Workspace!, name: String!, scopePath: String!, entrypointSource: String!, target: String!): ModuleSource! {
     let config = entrypointSource + "/dang.toml"
     let path = normalizePath(scopePath + "/" + entrypointSource)
-    let seed = if (exists(ws, config)) {
+    let found = exists(ws, config)
+    let seed = if (found) {
       directory.withFile(path + "/dang.toml", ws.file(config))
     } else { directory.withDirectory(path, directory) }
-    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), target, entrypointSource, [] :: [ModuleSource!]!)
+    let startingConfig = if (found) { ws.file(config).contents } else { null }
+    let isolated = withDangConfig(seed.asWorkspace.withWorkdir(scopePath), startingConfig, target, entrypointSource, [] :: [ModuleSource!]!)
     sdkHelpers.moduleManifest
       .withName(name: name)
       .withDangEntrypoint(source: "./" + entrypointSource)
@@ -1488,13 +1602,22 @@ type GoSdk {
   }
 
   """
-  The repository of a Git module and the Git workspace, which tell whether the
-  module is part of that workspace.
+  The repository of a Git module and, where the module is at the Git
+  workspace's commit, that workspace: together they tell whether the module is
+  part of it. The generator uses the workspace only then, so it is otherwise
+  left empty, as every commit would give the generator a new input.
   """
   let gitMetaJSON(target: ModuleSource!, ws: Workspace!): String! {
     if (target.kind != GIT_SOURCE) { return "" }
-    let commit = ws.git.head.commit rescue { err: Error! => "" }
-    ",\"workspace\":{\"address\":" + JSON.encode(ws.address) + ",\"commit\":" + JSON.encode(commit) + "}" +
+    # A local workspace's file:// address matches no module's repository, and
+    # asking for its head reads the client's Git checkout.
+    let head = if (ws.address.hasPrefix("file://")) { "" } else {
+      ws.git.head.commit rescue { err: Error! => "" }
+    }
+    let ours = head != "" and head == target.pin
+    let address = if (ours) { ws.address } else { "" }
+    let commit = if (ours) { head } else { "" }
+    ",\"workspace\":{\"address\":" + JSON.encode(address) + ",\"commit\":" + JSON.encode(commit) + "}" +
       ",\"git\":{\"cloneRef\":" + JSON.encode(target.cloneRef) + ",\"htmlRepoURL\":" + JSON.encode(target.htmlRepoUrl) + "}"
   }
 

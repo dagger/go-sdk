@@ -127,6 +127,40 @@ type TargetChecks {
   }
 
   """
+  A module whose Go code directory is a link to another directory generates
+  through the link: the files there are read, and the client and bindings are
+  written where it points.
+  """
+  linkedCodeDirectoryCheck(ws: Workspace!): Void @check {
+    let name = "target-linked-code"
+    let scopePath = outputRoot + "/" + name
+    let files = directory
+      .withNewFile("dagger.json", "{\"name\": \"target-linked-code\", \"sdk\": {\"source\": \"go\"}, \"source\": \"src\"}\n")
+      .withNewFile("real/go.mod", "module example.com/target-linked-code\n\ngo 1.26.1\n")
+      .withNewFile("real/main.go", "package main\n\n// TargetLinkedCode greets.\ntype TargetLinkedCode struct{}\n\n// Hello greets from behind the link.\nfunc (m *TargetLinkedCode) Hello() string {\n\treturn \"hello\"\n}\n")
+      .withSymlink(target: "real", linkName: "src")
+    let input = ws.withNewDirectory(scopePath, files).withWorkdir(scopePath)
+    let sdk = goSdk(dangEntrypoint: true)
+    let dependency = ws.moduleSource("/" + dependencyPath)
+    let generated = sdk.generateScope(ws: input, isModule: true, name: name, clients: [dependency])
+    let client = "internal/dagger/clients/target-dep/dagger.gen.go"
+    assert("the client is not where the link points") {
+      generated.directory("real", include: [client]).exists(client)
+    }
+    assert("the entrypoint does not register the code behind the link") {
+      generated.file("real/internal/dagger/entrypoint/main.dang").contents.contains("TargetLinkedCode")
+    }
+    # Bindings already behind the link decide the module's style, and embedded
+    # ones can't take a client.
+    let embedded = input.withNewFile("real/internal/dagger/dagger.gen.go", "package dagger\n")
+    let got = sdk.generateScope(ws: embedded, isModule: true, name: name, clients: [dependency]).file("dagger-module.toml").contents rescue {
+      err: Error! => err.message
+    }
+    assert("the bindings behind the link were not read:\n" + got) { got.contains("embedded bindings cannot use other modules") }
+    null
+  }
+
+  """
   A new module with a collection generates with no settings, which builds
   its process with dagger/go from the collection's runtime sources, and the
   engine runs the collection.

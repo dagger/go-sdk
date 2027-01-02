@@ -29,6 +29,9 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "replaces" {
 		return runReplaces(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "warm" {
+		return runWarm(os.Args[2:])
+	}
 	var cfg gogenerator.GenerateConfig
 	flag.StringVar(&cfg.BuildRoot, "build-root", "", "workspace snapshot containing compilation inputs")
 	flag.StringVar(&cfg.ModuleRoot, "module-root", "", "path to the Go module implementation")
@@ -110,6 +113,23 @@ func runIncludes(args []string) error {
 		if err := os.WriteFile(filepath.Join(*output, name), data, 0o644); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// runWarm compiles the library packages generation builds for every module of
+// the targeted release.
+func runWarm(args []string) error {
+	flags := flag.NewFlagSet("warm", flag.ContinueOnError)
+	version := flags.String("dagger-version", "", "dagger.io/dagger version")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *version == "" {
+		return fmt.Errorf("warm needs --dagger-version")
+	}
+	if err := gogenerator.WarmBuildCache(context.Background(), *version); err != nil {
+		return fmt.Errorf("warning: warming the Go build cache: %w", err)
 	}
 	return nil
 }
